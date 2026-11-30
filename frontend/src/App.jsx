@@ -3765,6 +3765,15 @@ function Layout() {
       ]
     },
     {
+      id: 'tecnica',
+      label: 'Técnica',
+      icon: ClipboardCheck,
+      type: 'group',
+      items: [
+        { path: '/tecnica/revisar', label: 'Revisar', icon: ClipboardCheck }
+      ]
+    },
+    {
       id: 'fabrica',
       label: 'Fábrica',
       icon: Factory,
@@ -3934,6 +3943,7 @@ function Layout() {
           <Route path="/servicos" element={<Servicos />} />
           <Route path="/ordem-servico" element={<OrdemControle />} />
           <Route path="/ordem-controle" element={<OrdemControle />} />
+          <Route path="/tecnica/revisar" element={<OrdemControle modoRevisar={true} />} />
           <Route path="/ordem-servico/:numero/:projetoId/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/ordem-servico/:numero/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/produtos" element={<Produtos />} />
@@ -9526,14 +9536,14 @@ function Produtos() {
 }
 
 // 4.7.5. Ordens de Serviço Page (Ordem_Servico)
-function OrdemControle() {
+function OrdemControle({ modoRevisar = false }) {
   const navigate = useNavigate();
   const [ordens, setOrdens] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busca, setBusca] = useState('');
-  const [filtroSituacao, setFiltroSituacao] = useState('TODAS');
+  const [filtroSituacao, setFiltroSituacao] = useState(modoRevisar ? 'Aberta' : 'TODAS');
 
   // Modais
   const [modalNovo, setModalNovo] = useState({
@@ -10212,8 +10222,10 @@ function OrdemControle() {
   };
 
   useEffect(() => {
-    carregarOrdens();
-  }, []);
+    const sitPadrao = modoRevisar ? 'Aberta' : 'TODAS';
+    setFiltroSituacao(sitPadrao);
+    carregarOrdens({ situacao: sitPadrao });
+  }, [modoRevisar]);
 
   const handleFiltrar = (e) => {
     e.preventDefault();
@@ -10221,9 +10233,10 @@ function OrdemControle() {
   };
 
   const handleLimparFiltros = () => {
+    const sitPadrao = modoRevisar ? 'Aberta' : 'TODAS';
     setBusca('');
-    setFiltroSituacao('TODAS');
-    carregarOrdens({ busca: '', situacao: 'TODAS' });
+    setFiltroSituacao(sitPadrao);
+    carregarOrdens({ busca: '', situacao: sitPadrao });
   };
 
   const formatarDataBr = (dt) => {
@@ -10367,12 +10380,14 @@ function OrdemControle() {
         <div>
           <h1 style={{ margin: 0, fontSize: '1.7rem', fontWeight: 800, color: '#ffffff', display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ background: 'rgba(6, 182, 212, 0.15)', border: '1px solid rgba(6, 182, 212, 0.3)', padding: '8px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Layers size={28} color="var(--accent-cyan)" />
+              {modoRevisar ? <ClipboardCheck size={28} color="var(--accent-cyan)" /> : <Layers size={28} color="var(--accent-cyan)" />}
             </div>
-            Ordens de Serviço
+            {modoRevisar ? 'Revisão Técnica — Ordens de Serviço Abertas' : 'Ordens de Serviço'}
           </h1>
           <p style={{ margin: '6px 0 0 0', color: 'var(--text-muted)', fontSize: '0.95rem' }}>
-            Acompanhamento das ordens de serviço geradas por projeto a partir da efetivação de orçamentos e fluxo financeiro.
+            {modoRevisar
+              ? 'Listagem das ordens de serviço na situação "Aberta" para revisão técnica.'
+              : 'Acompanhamento das ordens de serviço geradas por projeto a partir da efetivação de orçamentos e fluxo financeiro.'}
           </p>
         </div>
 
