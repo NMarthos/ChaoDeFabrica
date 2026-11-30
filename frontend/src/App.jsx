@@ -3800,7 +3800,9 @@ function Layout() {
       type: 'group',
       items: [
         { path: '/produtos', label: 'Produtos', icon: Package },
-        { path: '/servicos', label: 'Serviços', icon: Wrench }
+        { path: '/servicos', label: 'Serviços', icon: Wrench },
+        { path: '/etapas', label: 'Etapa', icon: Layers },
+        { path: '/checklist', label: 'Check-list', icon: ClipboardList }
       ]
     },
     {
@@ -3947,6 +3949,8 @@ function Layout() {
           <Route path="/ordem-servico/:numero/:projetoId/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/ordem-servico/:numero/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/produtos" element={<Produtos />} />
+          <Route path="/etapas" element={<Etapas />} />
+          <Route path="/checklist" element={<CheckListCadastro />} />
           <Route path="/importar" element={<ImportarLayouts />} />
           <Route path="/planta-baixa" element={<PlantaBaixa />} />
           <Route path="/formas-pagamento" element={<FormasPagamento />} />
@@ -8910,6 +8914,526 @@ function Servicos() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
                 <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">Cancelar</button>
                 <button type="submit" className="btn btn-primary">Salvar Serviço</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 4.5.1.1. Etapa Page (Tabela Etapa: #EtapaID N(3), EtapaNome VChar(50))
+function Etapas() {
+  const [etapas, setEtapas] = useState([]);
+  const [showModal, setShowModal] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [etapaIdOriginal, setEtapaIdOriginal] = useState(null);
+  const [etapaId, setEtapaId] = useState('');
+  const [etapaNome, setEtapaNome] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const fetchEtapas = async () => {
+    try {
+      const res = await api.get('/etapas');
+      setEtapas(res.data || []);
+    } catch (err) {
+      setError('Erro ao carregar etapas.');
+    }
+  };
+
+  useEffect(() => {
+    fetchEtapas();
+  }, []);
+
+  const handleOpenAddModal = () => {
+    setEditMode(false);
+    setEtapaIdOriginal(null);
+    const nextId = etapas.length > 0
+      ? Math.min(999, Math.max(...etapas.map(e => Number(e.EtapaID) || 0)) + 1)
+      : 1;
+    setEtapaId(String(nextId));
+    setEtapaNome('');
+    setError('');
+    setShowModal(true);
+  };
+
+  const handleOpenEditModal = (etapa) => {
+    setEditMode(true);
+    setEtapaIdOriginal(etapa.EtapaID);
+    setEtapaId(String(etapa.EtapaID));
+    setEtapaNome(etapa.EtapaNome || '');
+    setError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const parsedId = parseInt(etapaId, 10);
+    if (isNaN(parsedId) || parsedId < 1 || parsedId > 999) {
+      setError('EtapaID deve ser um número inteiro de 1 a 999 (N(3)).');
+      return;
+    }
+    if (!etapaNome.trim()) {
+      setError('O campo EtapaNome é obrigatório.');
+      return;
+    }
+
+    const payload = {
+      EtapaID: parsedId,
+      EtapaNome: etapaNome.trim().slice(0, 50)
+    };
+
+    try {
+      if (editMode) {
+        await api.put(`/etapas/${etapaIdOriginal}`, payload);
+        setSuccess('Etapa atualizada com sucesso!');
+      } else {
+        await api.post('/etapas', payload);
+        setSuccess('Etapa cadastrada com sucesso!');
+      }
+      setTimeout(() => setSuccess(''), 3000);
+      setShowModal(false);
+      fetchEtapas();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Erro ao salvar etapa.');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm(`Tem certeza que deseja remover a Etapa #${String(id).padStart(3, '0')}?`)) {
+      try {
+        setError('');
+        await api.delete(`/etapas/${id}`);
+        setSuccess('Etapa removida com sucesso!');
+        setTimeout(() => setSuccess(''), 3000);
+        fetchEtapas();
+      } catch (err) {
+        setError(err.response?.data?.error || 'Erro ao excluir etapa.');
+      }
+    }
+  };
+
+  const filteredEtapas = etapas.filter(e =>
+    String(e.EtapaID).includes(searchTerm) ||
+    (e.EtapaNome || '').toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  return (
+    <div>
+      <div className="content-header">
+        <h1 className="page-title">Etapas</h1>
+        <button onClick={handleOpenAddModal} className="btn btn-primary">
+          <Plus size={18} />
+          <span>Nova Etapa</span>
+        </button>
+      </div>
+
+      {error && <div className="alert alert-danger">{error}</div>}
+      {success && <div className="alert alert-success" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', padding: '12px 16px', borderRadius: '8px', marginBottom: '16px' }}>{success}</div>}
+
+      {/* Filter bar */}
+      <div className="glass-card" style={{ marginBottom: '24px', padding: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '8px 16px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)' }}>
+          <Search size={18} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
+          <input
+            type="text"
+            placeholder="Buscar por código ou nome da etapa..."
+            className="form-control"
+            style={{ border: 'none', background: 'transparent', padding: 0 }}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {/* List */}
+      <div className="glass-card">
+        <div className="table-container">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '140px' }}>#EtapaID</th>
+                <th>EtapaNome</th>
+                <th style={{ width: '140px', textAlign: 'right' }}>Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredEtapas.length === 0 ? (
+                <tr>
+                  <td colSpan="3" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhuma etapa encontrada.</td>
+                </tr>
+              ) : (
+                filteredEtapas.map((etapa) => (
+                  <tr key={etapa.EtapaID}>
+                    <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                      #{String(etapa.EtapaID).padStart(3, '0')}
+                    </td>
+                    <td style={{ fontWeight: 600 }}>{etapa.EtapaNome}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
+                        <button onClick={() => handleOpenEditModal(etapa)} className="btn btn-secondary" style={{ padding: '6px' }} title="Editar">
+                          <Edit2 size={14} />
+                        </button>
+                        <button onClick={() => handleDelete(etapa.EtapaID)} className="btn btn-danger" style={{ padding: '6px' }} title="Excluir">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal */}
+      {showModal && (
+        <div className="modal-overlay">
+          <div className="glass-card modal-content" style={{ maxWidth: '480px', width: '95%' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">{editMode ? 'Editar Etapa' : 'Nova Etapa'}</h3>
+              <button onClick={() => setShowModal(false)} className="close-btn">&times;</button>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="form-group">
+                <label className="form-label">#EtapaID (N(3))</label>
+                <input
+                  type="number"
+                  className="form-control"
+                  value={etapaId}
+                  onChange={(e) => setEtapaId(e.target.value.slice(0, 3))}
+                  min={1}
+                  max={999}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">EtapaNome (VChar(50))</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={etapaNome}
+                  onChange={(e) => setEtapaNome(e.target.value)}
+                  maxLength={50}
+                  placeholder="Digite o nome da etapa..."
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">Cancelar</button>
+                <button type="submit" className="btn btn-primary">Salvar Etapa</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 4.5.1.2. Check-list Page (Tabela CheckList: #TarefaID N(5), TarefaTitulo VChar(60), EtapaID combo box, ExigeAnexo Boolean(1) default Desmarcado)
+function CheckListCadastro() {
+  const [tarefas, setTarefas] = useState([]);
+  const [etapas, setEtapas] = useState([]);
+  const [showModal, setShowModal] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [tarefaIdOriginal, setTarefaIdOriginal] = useState(null);
+  const [tarefaId, setTarefaId] = useState('');
+  const [tarefaTitulo, setTarefaTitulo] = useState('');
+  const [etapaId, setEtapaId] = useState('');
+  const [exigeAnexo, setExigeAnexo] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterEtapa, setFilterEtapa] = useState('TODAS');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const fetchData = async () => {
+    try {
+      const [resCheck, resEtapas] = await Promise.all([
+        api.get('/checklist-cadastro'),
+        api.get('/etapas')
+      ]);
+      setTarefas(resCheck.data || []);
+      setEtapas(resEtapas.data || []);
+    } catch (err) {
+      setError('Erro ao carregar dados do check-list.');
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const handleOpenAddModal = () => {
+    setEditMode(false);
+    setTarefaIdOriginal(null);
+    const nextId = tarefas.length > 0
+      ? Math.min(99999, Math.max(...tarefas.map(t => Number(t.TarefaID) || 0)) + 1)
+      : 1;
+    setTarefaId(String(nextId));
+    setTarefaTitulo('');
+    setEtapaId(etapas.length > 0 ? String(etapas[0].EtapaID) : '');
+    setExigeAnexo(false); // default Desmarcado
+    setError('');
+    setShowModal(true);
+  };
+
+  const handleOpenEditModal = (item) => {
+    setEditMode(true);
+    setTarefaIdOriginal(item.TarefaID);
+    setTarefaId(String(item.TarefaID));
+    setTarefaTitulo(item.TarefaTitulo || '');
+    setEtapaId(item.EtapaID !== undefined && item.EtapaID !== null ? String(item.EtapaID) : '');
+    setExigeAnexo(Boolean(item.ExigeAnexo));
+    setError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const parsedId = parseInt(tarefaId, 10);
+    if (isNaN(parsedId) || parsedId < 1 || parsedId > 99999) {
+      setError('TarefaID deve ser um número inteiro de 1 a 99999 (N(5)).');
+      return;
+    }
+    if (!tarefaTitulo.trim()) {
+      setError('O campo TarefaTitulo é obrigatório.');
+      return;
+    }
+    const parsedEtapaId = parseInt(etapaId, 10);
+    if (isNaN(parsedEtapaId)) {
+      setError('Selecione uma Etapa válida.');
+      return;
+    }
+
+    const payload = {
+      TarefaID: parsedId,
+      TarefaTitulo: tarefaTitulo.trim().slice(0, 60),
+      EtapaID: parsedEtapaId,
+      ExigeAnexo: exigeAnexo ? 1 : 0
+    };
+
+    try {
+      if (editMode) {
+        await api.put(`/checklist-cadastro/${tarefaIdOriginal}`, payload);
+        setSuccess('Item do check-list atualizado com sucesso!');
+      } else {
+        await api.post('/checklist-cadastro', payload);
+        setSuccess('Item do check-list cadastrado com sucesso!');
+      }
+      setTimeout(() => setSuccess(''), 3000);
+      setShowModal(false);
+      fetchData();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Erro ao salvar item do check-list.');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm(`Tem certeza que deseja remover a Tarefa #${String(id).padStart(5, '0')}?`)) {
+      try {
+        setError('');
+        await api.delete(`/checklist-cadastro/${id}`);
+        setSuccess('Item do check-list removido com sucesso!');
+        setTimeout(() => setSuccess(''), 3000);
+        fetchData();
+      } catch (err) {
+        setError(err.response?.data?.error || 'Erro ao excluir item do check-list.');
+      }
+    }
+  };
+
+  const filteredTarefas = tarefas.filter(t => {
+    const matchSearch =
+      String(t.TarefaID).includes(searchTerm) ||
+      (t.TarefaTitulo || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (t.EtapaNome || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchEtapa = filterEtapa === 'TODAS' || String(t.EtapaID) === String(filterEtapa);
+    return matchSearch && matchEtapa;
+  });
+
+  return (
+    <div>
+      <div className="content-header">
+        <h1 className="page-title">Check-list</h1>
+        <button onClick={handleOpenAddModal} className="btn btn-primary">
+          <Plus size={18} />
+          <span>Nova Tarefa</span>
+        </button>
+      </div>
+
+      {error && <div className="alert alert-danger">{error}</div>}
+      {success && <div className="alert alert-success" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', padding: '12px 16px', borderRadius: '8px', marginBottom: '16px' }}>{success}</div>}
+
+      {/* Filter bar */}
+      <div className="glass-card" style={{ marginBottom: '24px', padding: '16px', display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ flex: '1 1 260px', display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '8px 16px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)' }}>
+          <Search size={18} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
+          <input
+            type="text"
+            placeholder="Buscar por código, título da tarefa ou etapa..."
+            className="form-control"
+            style={{ border: 'none', background: 'transparent', padding: 0 }}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+
+        <div style={{ minWidth: '220px' }}>
+          <select
+            className="form-control"
+            value={filterEtapa}
+            onChange={(e) => setFilterEtapa(e.target.value)}
+          >
+            <option value="TODAS">Todas as Etapas</option>
+            {etapas.map((et) => (
+              <option key={et.EtapaID} value={et.EtapaID}>
+                #{String(et.EtapaID).padStart(3, '0')} - {et.EtapaNome}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* List */}
+      <div className="glass-card">
+        <div className="table-container">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '130px' }}>#TarefaID</th>
+                <th>TarefaTitulo</th>
+                <th style={{ width: '240px' }}>Etapa</th>
+                <th style={{ width: '150px', textAlign: 'center' }}>ExigeAnexo</th>
+                <th style={{ width: '140px', textAlign: 'right' }}>Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredTarefas.length === 0 ? (
+                <tr>
+                  <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhuma tarefa de check-list encontrada.</td>
+                </tr>
+              ) : (
+                filteredTarefas.map((t) => (
+                  <tr key={t.TarefaID}>
+                    <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                      #{String(t.TarefaID).padStart(5, '0')}
+                    </td>
+                    <td style={{ fontWeight: 600 }}>{t.TarefaTitulo}</td>
+                    <td>
+                      <span className="badge badge-info" style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--accent-cyan)', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                        #{String(t.EtapaID).padStart(3, '0')} - {t.EtapaNome || 'Etapa não encontrada'}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {t.ExigeAnexo ? (
+                        <span className="badge badge-success">Sim</span>
+                      ) : (
+                        <span className="badge" style={{ background: 'rgba(148, 163, 184, 0.15)', color: 'var(--text-muted)' }}>Não</span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
+                        <button onClick={() => handleOpenEditModal(t)} className="btn btn-secondary" style={{ padding: '6px' }} title="Editar">
+                          <Edit2 size={14} />
+                        </button>
+                        <button onClick={() => handleDelete(t.TarefaID)} className="btn btn-danger" style={{ padding: '6px' }} title="Excluir">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal */}
+      {showModal && (
+        <div className="modal-overlay">
+          <div className="glass-card modal-content" style={{ maxWidth: '520px', width: '95%' }}>
+            <div className="modal-header">
+              <h3 className="modal-title">{editMode ? 'Editar Tarefa do Check-list' : 'Nova Tarefa do Check-list'}</h3>
+              <button onClick={() => setShowModal(false)} className="close-btn">&times;</button>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="form-group">
+                <label className="form-label">#TarefaID (N(5))</label>
+                <input
+                  type="number"
+                  className="form-control"
+                  value={tarefaId}
+                  onChange={(e) => setTarefaId(e.target.value.slice(0, 5))}
+                  min={1}
+                  max={99999}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">TarefaTitulo (VChar(60))</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={tarefaTitulo}
+                  onChange={(e) => setTarefaTitulo(e.target.value)}
+                  maxLength={60}
+                  placeholder="Digite o título da tarefa..."
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">EtapaID (Etapa)</label>
+                <select
+                  className="form-control"
+                  value={etapaId}
+                  onChange={(e) => setEtapaId(e.target.value)}
+                  required
+                >
+                  <option value="">Selecione uma etapa...</option>
+                  {etapas.map((et) => (
+                    <option key={et.EtapaID} value={et.EtapaID}>
+                      #{String(et.EtapaID).padStart(3, '0')} - {et.EtapaNome}
+                    </option>
+                  ))}
+                </select>
+                {etapas.length === 0 && (
+                  <small style={{ color: '#fbbf24', display: 'block', marginTop: '4px' }}>
+                    Nenhuma etapa cadastrada. Cadastre uma etapa em Geral &gt; Etapa primeiro.
+                  </small>
+                )}
+              </div>
+
+              <div className="form-group" style={{ marginTop: '16px' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', cursor: 'pointer', userSelect: 'none' }}>
+                  <input
+                    type="checkbox"
+                    checked={exigeAnexo}
+                    onChange={(e) => setExigeAnexo(e.target.checked)}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--accent-cyan)' }}
+                  />
+                  <span className="form-label" style={{ margin: 0 }}>ExigeAnexo</span>
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
+                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">Cancelar</button>
+                <button type="submit" className="btn btn-primary">Salvar Tarefa</button>
               </div>
             </form>
           </div>
@@ -19823,21 +20347,30 @@ function ModalMinutaContrato({ isOpen, onClose, orcamento, cliente, projetos = [
           <table class="table-payments">
             <thead>
               <tr>
-                <th style="text-align: left;">Descrição / Parcela</th>
-                <th style="text-align: center; width: 130px;">Data Vencimento</th>
-                <th style="text-align: right; width: 140px;">Valor (R$)</th>
+                <th style="text-align: center; width: 45px;">Seq</th>
+                <th style="text-align: left;">Descrição/Parcela</th>
+                <th style="text-align: left; width: 120px;">Meio de Pgto</th>
+                <th style="text-align: center; width: 75px;">%</th>
+                <th style="text-align: center; width: 110px;">Vencimento</th>
+                <th style="text-align: right; width: 130px;">Valor(R$)</th>
               </tr>
             </thead>
             <tbody>
-              ${parcelasFluxo.length > 0 ? parcelasFluxo.map(p => `
+              ${parcelasFluxo.length > 0 ? parcelasFluxo.map((p, idx) => `
                 <tr>
-                  <td>${p.descricao || p.tipo || 'Parcela do Fluxo'}</td>
+                  <td style="text-align: center;">${idx + 1}</td>
+                  <td>${p.descricao || p.tipo || `Parcela ${idx + 1}`}</td>
+                  <td>${p.meio_pagamento || orcamento.forma_pagamento_selecionada || 'PIX'}</td>
+                  <td style="text-align: center;">${p.percentual !== undefined && p.percentual !== null && p.percentual !== '' ? formatDecimalPtBr(p.percentual) + '%' : '-'}</td>
                   <td style="text-align: center;">${formatarDataBr(p.data)}</td>
                   <td style="text-align: right; font-weight: bold;">R$ ${formatDecimalPtBr(typeof p.valor === 'number' ? p.valor : parsePtBrToFloat(p.valor))}</td>
                 </tr>
               `).join('') : `
                 <tr>
+                  <td style="text-align: center;">1</td>
                   <td>Valor Total do Contrato</td>
+                  <td>${orcamento.forma_pagamento_selecionada || 'PIX'}</td>
+                  <td style="text-align: center;">100,00%</td>
                   <td style="text-align: center;">${formatarDataBr(orcamento.data_aprovacao || dataAprov)}</td>
                   <td style="text-align: right; font-weight: bold;">R$ ${formatDecimalPtBr(totalVendaFinal)}</td>
                 </tr>
@@ -19845,7 +20378,7 @@ function ModalMinutaContrato({ isOpen, onClose, orcamento, cliente, projetos = [
             </tbody>
             <tfoot>
               <tr style="background: #f8fafc; font-weight: bold;">
-                <td colspan="2" style="text-align: right; padding-right: 12px;">TOTAL DO CONTRATO:</td>
+                <td colspan="5" style="text-align: right; padding-right: 12px;">TOTAL DO CONTRATO:</td>
                 <td style="text-align: right; font-size: 9.5pt; color: #0f172a;">R$ ${formatDecimalPtBr(totalVendaFinal)}</td>
               </tr>
             </tfoot>
@@ -20285,16 +20818,24 @@ function ModalMinutaContrato({ isOpen, onClose, orcamento, cliente, projetos = [
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ background: '#ffffff', borderBottom: '2px solid #0f172a', borderTop: '1px solid #cbd5e1' }}>
-                    <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0f172a' }}>Descrição / Parcela</th>
-                    <th style={{ padding: '7px 10px', textAlign: 'center', width: '130px', color: '#0f172a' }}>Data Vencimento</th>
-                    <th style={{ padding: '7px 10px', textAlign: 'right', width: '140px', color: '#0f172a' }}>Valor (R$)</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'center', width: '50px', color: '#0f172a' }}>Seq</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'left', color: '#0f172a' }}>Descrição/Parcela</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'left', width: '130px', color: '#0f172a' }}>Meio de Pgto</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'center', width: '80px', color: '#0f172a' }}>%</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'center', width: '120px', color: '#0f172a' }}>Vencimento</th>
+                    <th style={{ padding: '7px 10px', textAlign: 'right', width: '140px', color: '#0f172a' }}>Valor(R$)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {parcelasFluxo.length > 0 ? (
                     parcelasFluxo.map((p, idx) => (
                       <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                        <td style={{ padding: '6px 10px', color: '#0f172a' }}>{p.descricao || p.tipo || 'Parcela'}</td>
+                        <td style={{ padding: '6px 10px', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>{idx + 1}</td>
+                        <td style={{ padding: '6px 10px', color: '#0f172a' }}>{p.descricao || p.tipo || `Parcela ${idx + 1}`}</td>
+                        <td style={{ padding: '6px 10px', color: '#334155' }}>{p.meio_pagamento || orcamento.forma_pagamento_selecionada || 'PIX'}</td>
+                        <td style={{ padding: '6px 10px', textAlign: 'center', color: '#334155' }}>
+                          {p.percentual !== undefined && p.percentual !== null && p.percentual !== '' ? `${formatDecimalPtBr(p.percentual)}%` : '-'}
+                        </td>
                         <td style={{ padding: '6px 10px', textAlign: 'center', color: '#334155' }}>{formatarDataBr(p.data)}</td>
                         <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
                           R$ {formatDecimalPtBr(typeof p.valor === 'number' ? p.valor : parsePtBrToFloat(p.valor))}
@@ -20303,7 +20844,10 @@ function ModalMinutaContrato({ isOpen, onClose, orcamento, cliente, projetos = [
                     ))
                   ) : (
                     <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '6px 10px', textAlign: 'center', fontWeight: 700, color: '#64748b' }}>1</td>
                       <td style={{ padding: '6px 10px', color: '#0f172a' }}>Valor Total Aprovado</td>
+                      <td style={{ padding: '6px 10px', color: '#334155' }}>{orcamento.forma_pagamento_selecionada || 'PIX'}</td>
+                      <td style={{ padding: '6px 10px', textAlign: 'center', color: '#334155' }}>100,00%</td>
                       <td style={{ padding: '6px 10px', textAlign: 'center', color: '#334155' }}>{formatarDataBr(orcamento.data_aprovacao || dataAprov)}</td>
                       <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
                         R$ {formatDecimalPtBr(totalVendaFinal)}
@@ -20313,7 +20857,7 @@ function ModalMinutaContrato({ isOpen, onClose, orcamento, cliente, projetos = [
                 </tbody>
                 <tfoot>
                   <tr style={{ fontWeight: 800, borderTop: '2px solid #0f172a' }}>
-                    <td colSpan="2" style={{ padding: '8px 10px', textAlign: 'right', color: '#0f172a' }}>TOTAL DO CONTRATO:</td>
+                    <td colSpan="5" style={{ padding: '8px 10px', textAlign: 'right', color: '#0f172a' }}>TOTAL DO CONTRATO:</td>
                     <td style={{ padding: '8px 10px', textAlign: 'right', color: '#0f172a', fontSize: '0.94rem' }}>
                       R$ {formatDecimalPtBr(totalVendaFinal)}
                     </td>

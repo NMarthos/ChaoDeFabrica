@@ -2549,6 +2549,380 @@ app.delete('/api/servicos/:id', authenticateToken, async (req, res) => {
   }
 });
 
+// ==========================================
+// ROTAS: Etapa e CheckList (isoladas por empresa_id)
+// ==========================================
+async function ensureEtapaAndCheckListTables(database) {
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS Etapa (
+      empresa_id INT NOT NULL DEFAULT 1,
+      EtapaID DECIMAL(3,0) NOT NULL,
+      EtapaNome VARCHAR(50) NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (empresa_id, EtapaID),
+      INDEX idx_etapa_empresa (empresa_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS CheckList (
+      empresa_id INT NOT NULL DEFAULT 1,
+      TarefaID DECIMAL(5,0) NOT NULL,
+      TarefaTitulo VARCHAR(60) NOT NULL,
+      EtapaID DECIMAL(3,0) NOT NULL,
+      ExigeAnexo TINYINT(1) NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (empresa_id, TarefaID),
+      INDEX idx_checklist_empresa (empresa_id),
+      INDEX idx_checklist_etapa (empresa_id, EtapaID)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+}
+
+// CRUD: Etapa
+app.get('/api/etapas', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const list = await req.tenantDb.all(
+      'SELECT EtapaID, EtapaNome FROM Etapa WHERE empresa_id = ? ORDER BY EtapaID ASC',
+      [empId]
+    );
+    res.json(list.map(r => ({
+      EtapaID: Number(r.EtapaID),
+      EtapaNome: r.EtapaNome
+    })));
+  } catch (error) {
+    console.error('GET ETAPAS ERROR:', error);
+    res.status(500).json({ error: 'Erro ao buscar etapas.' });
+  }
+});
+
+app.post('/api/etapas', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    let { EtapaID, EtapaNome } = req.body;
+
+    const nomeLimpo = String(EtapaNome || '').trim().slice(0, 50);
+    if (!nomeLimpo) {
+      return res.status(400).json({ error: 'O nome da etapa (EtapaNome) é obrigatório.' });
+    }
+
+    let idVal;
+    if (EtapaID !== undefined && EtapaID !== null && String(EtapaID).trim() !== '') {
+      idVal = parseInt(EtapaID, 10);
+      if (isNaN(idVal) || idVal < 1 || idVal > 999) {
+        return res.status(400).json({ error: 'EtapaID deve ser um número inteiro entre 1 e 999 (N(3)).' });
+      }
+      const existing = await req.tenantDb.get(
+        'SELECT EtapaID FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+        [empId, idVal]
+      );
+      if (existing) {
+        return res.status(400).json({ error: `Já existe uma etapa cadastrada com o código #${idVal}.` });
+      }
+    } else {
+      const maxRow = await req.tenantDb.get(
+        'SELECT MAX(EtapaID) as maxId FROM Etapa WHERE empresa_id = ?',
+        [empId]
+      );
+      idVal = (maxRow && maxRow.maxId ? parseInt(maxRow.maxId, 10) : 0) + 1;
+      if (idVal > 999) {
+        return res.status(400).json({ error: 'Limite máximo de EtapaID (999) atingido.' });
+      }
+    }
+
+    await req.tenantDb.run(
+      'INSERT INTO Etapa (empresa_id, EtapaID, EtapaNome) VALUES (?, ?, ?)',
+      [empId, idVal, nomeLimpo]
+    );
+
+    res.status(201).json({ EtapaID: idVal, EtapaNome: nomeLimpo });
+  } catch (error) {
+    console.error('POST ETAPA ERROR:', error);
+    res.status(500).json({ error: 'Erro ao cadastrar etapa.' });
+  }
+});
+
+app.put('/api/etapas/:id', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const oldId = parseInt(req.params.id, 10);
+    const { EtapaID, EtapaNome } = req.body;
+
+    const existing = await req.tenantDb.get(
+      'SELECT * FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+      [empId, oldId]
+    );
+    if (!existing) {
+      return res.status(404).json({ error: 'Etapa não encontrada.' });
+    }
+
+    const nomeLimpo = String(EtapaNome !== undefined ? EtapaNome : existing.EtapaNome).trim().slice(0, 50);
+    if (!nomeLimpo) {
+      return res.status(400).json({ error: 'O nome da etapa (EtapaNome) é obrigatório.' });
+    }
+
+    let newId = oldId;
+    if (EtapaID !== undefined && EtapaID !== null && String(EtapaID).trim() !== '') {
+      newId = parseInt(EtapaID, 10);
+      if (isNaN(newId) || newId < 1 || newId > 999) {
+        return res.status(400).json({ error: 'EtapaID deve ser um número inteiro entre 1 e 999 (N(3)).' });
+      }
+      if (newId !== oldId) {
+        const conflict = await req.tenantDb.get(
+          'SELECT EtapaID FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+          [empId, newId]
+        );
+        if (conflict) {
+          return res.status(400).json({ error: `Já existe outra etapa cadastrada com o código #${newId}.` });
+        }
+      }
+    }
+
+    await req.tenantDb.run(
+      'UPDATE Etapa SET EtapaID = ?, EtapaNome = ? WHERE empresa_id = ? AND EtapaID = ?',
+      [newId, nomeLimpo, empId, oldId]
+    );
+
+    if (newId !== oldId) {
+      await req.tenantDb.run(
+        'UPDATE CheckList SET EtapaID = ? WHERE empresa_id = ? AND EtapaID = ?',
+        [newId, empId, oldId]
+      );
+    }
+
+    res.json({ EtapaID: newId, EtapaNome: nomeLimpo });
+  } catch (error) {
+    console.error('PUT ETAPA ERROR:', error);
+    res.status(500).json({ error: 'Erro ao atualizar etapa.' });
+  }
+});
+
+app.delete('/api/etapas/:id', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const idVal = parseInt(req.params.id, 10);
+
+    const linkedCount = await req.tenantDb.get(
+      'SELECT COUNT(*) as cnt FROM CheckList WHERE empresa_id = ? AND EtapaID = ?',
+      [empId, idVal]
+    );
+    if (linkedCount && Number(linkedCount.cnt) > 0) {
+      return res.status(400).json({
+        error: `Não é possível excluir a Etapa #${idVal} pois existem ${linkedCount.cnt} tarefa(s) vinculada(s) a ela no Check-list.`
+      });
+    }
+
+    const result = await req.tenantDb.run(
+      'DELETE FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+      [empId, idVal]
+    );
+    if (result.changes === 0) {
+      return res.status(404).json({ error: 'Etapa não encontrada.' });
+    }
+    res.json({ message: 'Etapa removida com sucesso.' });
+  } catch (error) {
+    console.error('DELETE ETAPA ERROR:', error);
+    res.status(500).json({ error: 'Erro ao excluir etapa.' });
+  }
+});
+
+// CRUD: CheckList
+app.get('/api/checklist-cadastro', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const list = await req.tenantDb.all(
+      `SELECT 
+         c.TarefaID, 
+         c.TarefaTitulo, 
+         c.EtapaID, 
+         c.ExigeAnexo,
+         e.EtapaNome
+       FROM CheckList c
+       LEFT JOIN Etapa e ON c.empresa_id = e.empresa_id AND c.EtapaID = e.EtapaID
+       WHERE c.empresa_id = ?
+       ORDER BY c.TarefaID ASC`,
+      [empId]
+    );
+    res.json(list.map(r => ({
+      TarefaID: Number(r.TarefaID),
+      TarefaTitulo: r.TarefaTitulo,
+      EtapaID: Number(r.EtapaID),
+      EtapaNome: r.EtapaNome || '',
+      ExigeAnexo: Boolean(Number(r.ExigeAnexo))
+    })));
+  } catch (error) {
+    console.error('GET CHECKLIST CADASTRO ERROR:', error);
+    res.status(500).json({ error: 'Erro ao buscar itens do check-list.' });
+  }
+});
+
+app.post('/api/checklist-cadastro', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const { TarefaID, TarefaTitulo, EtapaID, ExigeAnexo } = req.body;
+
+    const tituloLimpo = String(TarefaTitulo || '').trim().slice(0, 60);
+    if (!tituloLimpo) {
+      return res.status(400).json({ error: 'O título da tarefa (TarefaTitulo) é obrigatório.' });
+    }
+
+    const etapaIdVal = parseInt(EtapaID, 10);
+    if (isNaN(etapaIdVal) || etapaIdVal < 1 || etapaIdVal > 999) {
+      return res.status(400).json({ error: 'Selecione uma Etapa válida (EtapaID).' });
+    }
+
+    const etapaRow = await req.tenantDb.get(
+      'SELECT EtapaID, EtapaNome FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+      [empId, etapaIdVal]
+    );
+    if (!etapaRow) {
+      return res.status(400).json({ error: 'A Etapa selecionada não foi encontrada.' });
+    }
+
+    let idVal;
+    if (TarefaID !== undefined && TarefaID !== null && String(TarefaID).trim() !== '') {
+      idVal = parseInt(TarefaID, 10);
+      if (isNaN(idVal) || idVal < 1 || idVal > 99999) {
+        return res.status(400).json({ error: 'TarefaID deve ser um número inteiro entre 1 e 99999 (N(5)).' });
+      }
+      const existing = await req.tenantDb.get(
+        'SELECT TarefaID FROM CheckList WHERE empresa_id = ? AND TarefaID = ?',
+        [empId, idVal]
+      );
+      if (existing) {
+        return res.status(400).json({ error: `Já existe uma tarefa cadastrada com o código #${idVal}.` });
+      }
+    } else {
+      const maxRow = await req.tenantDb.get(
+        'SELECT MAX(TarefaID) as maxId FROM CheckList WHERE empresa_id = ?',
+        [empId]
+      );
+      idVal = (maxRow && maxRow.maxId ? parseInt(maxRow.maxId, 10) : 0) + 1;
+      if (idVal > 99999) {
+        return res.status(400).json({ error: 'Limite máximo de TarefaID (99999) atingido.' });
+      }
+    }
+
+    const exigeAnexoVal = (ExigeAnexo === true || ExigeAnexo === 1 || ExigeAnexo === '1' || ExigeAnexo === 'Sim') ? 1 : 0;
+
+    await req.tenantDb.run(
+      'INSERT INTO CheckList (empresa_id, TarefaID, TarefaTitulo, EtapaID, ExigeAnexo) VALUES (?, ?, ?, ?, ?)',
+      [empId, idVal, tituloLimpo, etapaIdVal, exigeAnexoVal]
+    );
+
+    res.status(201).json({
+      TarefaID: idVal,
+      TarefaTitulo: tituloLimpo,
+      EtapaID: etapaIdVal,
+      EtapaNome: etapaRow.EtapaNome,
+      ExigeAnexo: Boolean(exigeAnexoVal)
+    });
+  } catch (error) {
+    console.error('POST CHECKLIST CADASTRO ERROR:', error);
+    res.status(500).json({ error: 'Erro ao cadastrar item do check-list.' });
+  }
+});
+
+app.put('/api/checklist-cadastro/:id', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const oldId = parseInt(req.params.id, 10);
+    const { TarefaID, TarefaTitulo, EtapaID, ExigeAnexo } = req.body;
+
+    const existing = await req.tenantDb.get(
+      'SELECT * FROM CheckList WHERE empresa_id = ? AND TarefaID = ?',
+      [empId, oldId]
+    );
+    if (!existing) {
+      return res.status(404).json({ error: 'Tarefa do check-list não encontrada.' });
+    }
+
+    const tituloLimpo = String(TarefaTitulo !== undefined ? TarefaTitulo : existing.TarefaTitulo).trim().slice(0, 60);
+    if (!tituloLimpo) {
+      return res.status(400).json({ error: 'O título da tarefa (TarefaTitulo) é obrigatório.' });
+    }
+
+    const etapaIdVal = EtapaID !== undefined ? parseInt(EtapaID, 10) : Number(existing.EtapaID);
+    if (isNaN(etapaIdVal) || etapaIdVal < 1 || etapaIdVal > 999) {
+      return res.status(400).json({ error: 'Selecione uma Etapa válida (EtapaID).' });
+    }
+
+    const etapaRow = await req.tenantDb.get(
+      'SELECT EtapaID, EtapaNome FROM Etapa WHERE empresa_id = ? AND EtapaID = ?',
+      [empId, etapaIdVal]
+    );
+    if (!etapaRow) {
+      return res.status(400).json({ error: 'A Etapa selecionada não foi encontrada.' });
+    }
+
+    let newId = oldId;
+    if (TarefaID !== undefined && TarefaID !== null && String(TarefaID).trim() !== '') {
+      newId = parseInt(TarefaID, 10);
+      if (isNaN(newId) || newId < 1 || newId > 99999) {
+        return res.status(400).json({ error: 'TarefaID deve ser um número inteiro entre 1 e 99999 (N(5)).' });
+      }
+      if (newId !== oldId) {
+        const conflict = await req.tenantDb.get(
+          'SELECT TarefaID FROM CheckList WHERE empresa_id = ? AND TarefaID = ?',
+          [empId, newId]
+        );
+        if (conflict) {
+          return res.status(400).json({ error: `Já existe outra tarefa cadastrada com o código #${newId}.` });
+        }
+      }
+    }
+
+    const exigeAnexoVal = ExigeAnexo !== undefined
+      ? ((ExigeAnexo === true || ExigeAnexo === 1 || ExigeAnexo === '1' || ExigeAnexo === 'Sim') ? 1 : 0)
+      : Number(existing.ExigeAnexo);
+
+    await req.tenantDb.run(
+      'UPDATE CheckList SET TarefaID = ?, TarefaTitulo = ?, EtapaID = ?, ExigeAnexo = ? WHERE empresa_id = ? AND TarefaID = ?',
+      [newId, tituloLimpo, etapaIdVal, exigeAnexoVal, empId, oldId]
+    );
+
+    res.json({
+      TarefaID: newId,
+      TarefaTitulo: tituloLimpo,
+      EtapaID: etapaIdVal,
+      EtapaNome: etapaRow.EtapaNome,
+      ExigeAnexo: Boolean(exigeAnexoVal)
+    });
+  } catch (error) {
+    console.error('PUT CHECKLIST CADASTRO ERROR:', error);
+    res.status(500).json({ error: 'Erro ao atualizar item do check-list.' });
+  }
+});
+
+app.delete('/api/checklist-cadastro/:id', authenticateToken, async (req, res) => {
+  try {
+    await ensureEtapaAndCheckListTables(db);
+    const empId = req.auth.empresaId;
+    const idVal = parseInt(req.params.id, 10);
+
+    const result = await req.tenantDb.run(
+      'DELETE FROM CheckList WHERE empresa_id = ? AND TarefaID = ?',
+      [empId, idVal]
+    );
+    if (result.changes === 0) {
+      return res.status(404).json({ error: 'Tarefa do check-list não encontrada.' });
+    }
+    res.json({ message: 'Tarefa removida com sucesso.' });
+  } catch (error) {
+    console.error('DELETE CHECKLIST CADASTRO ERROR:', error);
+    res.status(500).json({ error: 'Erro ao excluir item do check-list.' });
+  }
+});
+
 // 5.2. Product (Produtos / Material) Routes (isoladas por empresa_id)
 app.get('/api/produtos', authenticateToken, async (req, res) => {
   try {

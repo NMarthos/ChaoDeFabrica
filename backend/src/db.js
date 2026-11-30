@@ -741,6 +741,35 @@ export async function initDb(options = {}) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 
+  // Tabela: Etapa (#EtapaID N(3), EtapaNome VChar(50))
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS Etapa (
+      empresa_id INT NOT NULL DEFAULT 1,
+      EtapaID DECIMAL(3,0) NOT NULL,
+      EtapaNome VARCHAR(50) NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (empresa_id, EtapaID),
+      INDEX idx_etapa_empresa (empresa_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  // Tabela: CheckList (#TarefaID N(5), TarefaTitulo VChar(60), EtapaID N(3), ExigeAnexo Boolean(1) default 0)
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS CheckList (
+      empresa_id INT NOT NULL DEFAULT 1,
+      TarefaID DECIMAL(5,0) NOT NULL,
+      TarefaTitulo VARCHAR(60) NOT NULL,
+      EtapaID DECIMAL(3,0) NOT NULL,
+      ExigeAnexo TINYINT(1) NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (empresa_id, TarefaID),
+      INDEX idx_checklist_empresa (empresa_id),
+      INDEX idx_checklist_etapa (empresa_id, EtapaID)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
   // 4. Migrações automáticas de colunas adicionais
   await ensureColumn(db, 'servicos', 'sequencia', 'INT DEFAULT 0');
   await ensureColumn(db, 'clientes', 'tipo_pessoa', "VARCHAR(20) NOT NULL DEFAULT 'Física'");
