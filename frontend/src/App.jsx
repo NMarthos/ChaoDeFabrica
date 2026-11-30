@@ -3801,8 +3801,7 @@ function Layout() {
       items: [
         { path: '/produtos', label: 'Produtos', icon: Package },
         { path: '/servicos', label: 'Serviços', icon: Wrench },
-        { path: '/etapas', label: 'Etapa', icon: Layers },
-        { path: '/checklist', label: 'Check-list', icon: ClipboardList }
+        { path: '/checklist', label: 'Etapa & Check-list', icon: ClipboardList }
       ]
     },
     {
@@ -3949,8 +3948,8 @@ function Layout() {
           <Route path="/ordem-servico/:numero/:projetoId/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/ordem-servico/:numero/revisao-tecnica" element={<RevisaoTecnica />} />
           <Route path="/produtos" element={<Produtos />} />
-          <Route path="/etapas" element={<Etapas />} />
-          <Route path="/checklist" element={<CheckListCadastro />} />
+          <Route path="/etapas" element={<EtapasCheckListUnificado />} />
+          <Route path="/checklist" element={<EtapasCheckListUnificado />} />
           <Route path="/importar" element={<ImportarLayouts />} />
           <Route path="/planta-baixa" element={<PlantaBaixa />} />
           <Route path="/formas-pagamento" element={<FormasPagamento />} />
@@ -8923,33 +8922,57 @@ function Servicos() {
   );
 }
 
-// 4.5.1.1. Etapa Page (Tabela Etapa: #EtapaID N(3), EtapaNome VChar(50))
-function Etapas() {
+// 4.5.1.1. Tela Unificada de Etapa & Check-list (Tabelas Etapa e CheckList + Modal de Visualização para Validação)
+function EtapasCheckListUnificado() {
   const [etapas, setEtapas] = useState([]);
-  const [showModal, setShowModal] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  const [etapaIdOriginal, setEtapaIdOriginal] = useState(null);
-  const [etapaId, setEtapaId] = useState('');
-  const [etapaNome, setEtapaNome] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [tarefas, setTarefas] = useState([]);
+  const [selectedEtapaFilter, setSelectedEtapaFilter] = useState('TODAS');
+  const [searchEtapa, setSearchEtapa] = useState('');
+  const [searchTarefa, setSearchTarefa] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const fetchEtapas = async () => {
+  // Modal Etapa
+  const [showEtapaModal, setShowEtapaModal] = useState(false);
+  const [editEtapaMode, setEditEtapaMode] = useState(false);
+  const [etapaIdOriginal, setEtapaIdOriginal] = useState(null);
+  const [etapaId, setEtapaId] = useState('');
+  const [etapaNome, setEtapaNome] = useState('');
+
+  // Modal Tarefa (CheckList)
+  const [showTarefaModal, setShowTarefaModal] = useState(false);
+  const [editTarefaMode, setEditTarefaMode] = useState(false);
+  const [tarefaIdOriginal, setTarefaIdOriginal] = useState(null);
+  const [tarefaId, setTarefaId] = useState('');
+  const [tarefaTitulo, setTarefaTitulo] = useState('');
+  const [tarefaEtapaId, setTarefaEtapaId] = useState('');
+  const [exigeAnexo, setExigeAnexo] = useState(false);
+
+  // Modal de Visualização / Validação do Check-list
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [previewEtapaFilter, setPreviewEtapaFilter] = useState('TODAS');
+  const [previewChecks, setPreviewChecks] = useState({});
+
+  const fetchData = async () => {
     try {
-      const res = await api.get('/etapas');
-      setEtapas(res.data || []);
+      const [resEtapas, resCheck] = await Promise.all([
+        api.get('/etapas'),
+        api.get('/checklist-cadastro')
+      ]);
+      setEtapas(resEtapas.data || []);
+      setTarefas(resCheck.data || []);
     } catch (err) {
-      setError('Erro ao carregar etapas.');
+      setError('Erro ao carregar dados de Etapas e Check-list.');
     }
   };
 
   useEffect(() => {
-    fetchEtapas();
+    fetchData();
   }, []);
 
-  const handleOpenAddModal = () => {
-    setEditMode(false);
+  // --- Handlers Etapa ---
+  const handleOpenAddEtapa = () => {
+    setEditEtapaMode(false);
     setEtapaIdOriginal(null);
     const nextId = etapas.length > 0
       ? Math.min(999, Math.max(...etapas.map(e => Number(e.EtapaID) || 0)) + 1)
@@ -8957,19 +8980,19 @@ function Etapas() {
     setEtapaId(String(nextId));
     setEtapaNome('');
     setError('');
-    setShowModal(true);
+    setShowEtapaModal(true);
   };
 
-  const handleOpenEditModal = (etapa) => {
-    setEditMode(true);
+  const handleOpenEditEtapa = (etapa) => {
+    setEditEtapaMode(true);
     setEtapaIdOriginal(etapa.EtapaID);
     setEtapaId(String(etapa.EtapaID));
     setEtapaNome(etapa.EtapaNome || '');
     setError('');
-    setShowModal(true);
+    setShowEtapaModal(true);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmitEtapa = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -8990,7 +9013,7 @@ function Etapas() {
     };
 
     try {
-      if (editMode) {
+      if (editEtapaMode) {
         await api.put(`/etapas/${etapaIdOriginal}`, payload);
         setSuccess('Etapa atualizada com sucesso!');
       } else {
@@ -8998,110 +9021,545 @@ function Etapas() {
         setSuccess('Etapa cadastrada com sucesso!');
       }
       setTimeout(() => setSuccess(''), 3000);
-      setShowModal(false);
-      fetchEtapas();
+      setShowEtapaModal(false);
+      fetchData();
     } catch (err) {
       setError(err.response?.data?.error || 'Erro ao salvar etapa.');
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDeleteEtapa = async (id) => {
     if (window.confirm(`Tem certeza que deseja remover a Etapa #${String(id).padStart(3, '0')}?`)) {
       try {
         setError('');
         await api.delete(`/etapas/${id}`);
+        if (String(selectedEtapaFilter) === String(id)) {
+          setSelectedEtapaFilter('TODAS');
+        }
         setSuccess('Etapa removida com sucesso!');
         setTimeout(() => setSuccess(''), 3000);
-        fetchEtapas();
+        fetchData();
       } catch (err) {
         setError(err.response?.data?.error || 'Erro ao excluir etapa.');
       }
     }
   };
 
+  // --- Handlers Tarefa (Check-list) ---
+  const handleOpenAddTarefa = (presetEtapaId = null) => {
+    setEditTarefaMode(false);
+    setTarefaIdOriginal(null);
+    const nextId = tarefas.length > 0
+      ? Math.min(99999, Math.max(...tarefas.map(t => Number(t.TarefaID) || 0)) + 1)
+      : 1;
+    setTarefaId(String(nextId));
+    setTarefaTitulo('');
+    const defaultEtapa = presetEtapaId !== null
+      ? String(presetEtapaId)
+      : (selectedEtapaFilter !== 'TODAS'
+          ? String(selectedEtapaFilter)
+          : (etapas.length > 0 ? String(etapas[0].EtapaID) : ''));
+    setTarefaEtapaId(defaultEtapa);
+    setExigeAnexo(false); // default Desmarcado
+    setError('');
+    setShowTarefaModal(true);
+  };
+
+  const handleOpenEditTarefa = (item) => {
+    setEditTarefaMode(true);
+    setTarefaIdOriginal(item.TarefaID);
+    setTarefaId(String(item.TarefaID));
+    setTarefaTitulo(item.TarefaTitulo || '');
+    setTarefaEtapaId(item.EtapaID !== undefined && item.EtapaID !== null ? String(item.EtapaID) : '');
+    setExigeAnexo(Boolean(item.ExigeAnexo));
+    setError('');
+    setShowTarefaModal(true);
+  };
+
+  const handleSubmitTarefa = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const parsedId = parseInt(tarefaId, 10);
+    if (isNaN(parsedId) || parsedId < 1 || parsedId > 99999) {
+      setError('TarefaID deve ser um número inteiro de 1 a 99999 (N(5)).');
+      return;
+    }
+    if (!tarefaTitulo.trim()) {
+      setError('O campo TarefaTitulo é obrigatório.');
+      return;
+    }
+    const parsedEtapaId = parseInt(tarefaEtapaId, 10);
+    if (isNaN(parsedEtapaId)) {
+      setError('Selecione uma Etapa válida.');
+      return;
+    }
+
+    const payload = {
+      TarefaID: parsedId,
+      TarefaTitulo: tarefaTitulo.trim().slice(0, 60),
+      EtapaID: parsedEtapaId,
+      ExigeAnexo: exigeAnexo ? 1 : 0
+    };
+
+    try {
+      if (editTarefaMode) {
+        await api.put(`/checklist-cadastro/${tarefaIdOriginal}`, payload);
+        setSuccess('Tarefa do check-list atualizada com sucesso!');
+      } else {
+        await api.post('/checklist-cadastro', payload);
+        setSuccess('Tarefa do check-list cadastrada com sucesso!');
+      }
+      setTimeout(() => setSuccess(''), 3000);
+      setShowTarefaModal(false);
+      fetchData();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Erro ao salvar item do check-list.');
+    }
+  };
+
+  const handleDeleteTarefa = async (id) => {
+    if (window.confirm(`Tem certeza que deseja remover a Tarefa #${String(id).padStart(5, '0')}?`)) {
+      try {
+        setError('');
+        await api.delete(`/checklist-cadastro/${id}`);
+        setSuccess('Tarefa do check-list removida com sucesso!');
+        setTimeout(() => setSuccess(''), 3000);
+        fetchData();
+      } catch (err) {
+        setError(err.response?.data?.error || 'Erro ao excluir item do check-list.');
+      }
+    }
+  };
+
+  // --- Handlers Visualização / Validação ---
+  const handleOpenPreview = (etapaFilterVal = 'TODAS') => {
+    setPreviewEtapaFilter(String(etapaFilterVal));
+    setPreviewChecks({});
+    setShowPreviewModal(true);
+  };
+
+  const togglePreviewCheck = (tId) => {
+    setPreviewChecks(prev => ({
+      ...prev,
+      [tId]: !prev[tId]
+    }));
+  };
+
   const filteredEtapas = etapas.filter(e =>
-    String(e.EtapaID).includes(searchTerm) ||
-    (e.EtapaNome || '').toLowerCase().includes(searchTerm.toLowerCase())
+    String(e.EtapaID).includes(searchEtapa) ||
+    (e.EtapaNome || '').toLowerCase().includes(searchEtapa.toLowerCase())
   );
+
+  const filteredTarefas = tarefas.filter(t => {
+    const matchSearch =
+      String(t.TarefaID).includes(searchTarefa) ||
+      (t.TarefaTitulo || '').toLowerCase().includes(searchTarefa.toLowerCase()) ||
+      (t.EtapaNome || '').toLowerCase().includes(searchTarefa.toLowerCase());
+    const matchEtapa = selectedEtapaFilter === 'TODAS' || String(t.EtapaID) === String(selectedEtapaFilter);
+    return matchSearch && matchEtapa;
+  });
+
+  const etapasParaPreview = etapas.filter(e =>
+    previewEtapaFilter === 'TODAS' || String(e.EtapaID) === String(previewEtapaFilter)
+  );
+
+  const totalTarefasPreview = tarefas.filter(t =>
+    previewEtapaFilter === 'TODAS' || String(t.EtapaID) === String(previewEtapaFilter)
+  ).length;
+
+  const totalConcluidasPreview = tarefas
+    .filter(t => previewEtapaFilter === 'TODAS' || String(t.EtapaID) === String(previewEtapaFilter))
+    .filter(t => previewChecks[t.TarefaID]).length;
 
   return (
     <div>
-      <div className="content-header">
-        <h1 className="page-title">Etapas</h1>
-        <button onClick={handleOpenAddModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Nova Etapa</span>
-        </button>
+      {/* Header Principal */}
+      <div className="content-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h1 className="page-title" style={{ marginBottom: '4px' }}>Etapa & Check-list</h1>
+          <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            Gerencie as etapas do processo e suas respectivas tarefas de check-list em uma única tela.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => handleOpenPreview(selectedEtapaFilter)}
+            className="btn btn-secondary"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(6, 182, 212, 0.15)',
+              border: '1px solid rgba(6, 182, 212, 0.4)',
+              color: 'var(--accent-cyan)',
+              fontWeight: 700
+            }}
+            title="Visualizar e validar como o Check-list será apresentado por Etapa"
+          >
+            <Eye size={18} />
+            <span>Visualizar Check-list</span>
+          </button>
+
+          <button type="button" onClick={handleOpenAddEtapa} className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <Plus size={17} />
+            <span>Nova Etapa</span>
+          </button>
+
+          <button type="button" onClick={() => handleOpenAddTarefa()} className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <Plus size={17} />
+            <span>Nova Tarefa</span>
+          </button>
+        </div>
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
-      {success && <div className="alert alert-success" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', padding: '12px 16px', borderRadius: '8px', marginBottom: '16px' }}>{success}</div>}
-
-      {/* Filter bar */}
-      <div className="glass-card" style={{ marginBottom: '24px', padding: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '8px 16px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)' }}>
-          <Search size={18} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
-          <input
-            type="text"
-            placeholder="Buscar por código ou nome da etapa..."
-            className="form-control"
-            style={{ border: 'none', background: 'transparent', padding: 0 }}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+      {success && (
+        <div
+          className="alert alert-success"
+          style={{
+            background: 'rgba(16, 185, 129, 0.15)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#34d399',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            marginBottom: '16px'
+          }}
+        >
+          {success}
         </div>
-      </div>
+      )}
 
-      {/* List */}
-      <div className="glass-card">
-        <div className="table-container">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th style={{ width: '140px' }}>#EtapaID</th>
-                <th>EtapaNome</th>
-                <th style={{ width: '140px', textAlign: 'right' }}>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredEtapas.length === 0 ? (
+      {/* Layout Unificado Lado a Lado: Coluna Esquerda = Etapas | Coluna Direita = Check-list */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(480px, 1.85fr)', gap: '20px', alignItems: 'start' }}>
+        {/* Painel 1: Etapas */}
+        <div className="glass-card" style={{ padding: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Layers size={18} color="var(--accent-cyan)" />
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>Etapas ({etapas.length})</h3>
+            </div>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => handleOpenPreview('TODAS')}
+                className="btn btn-secondary"
+                style={{ padding: '5px 8px', color: 'var(--accent-cyan)' }}
+                title="Visualizar Check-list completo de todas as etapas"
+              >
+                <Eye size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenAddEtapa}
+                className="btn btn-primary"
+                style={{ padding: '5px 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                title="Cadastrar nova Etapa"
+              >
+                <Plus size={14} />
+                <span>Etapa</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Busca Etapa */}
+          <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '6px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)', marginBottom: '12px' }}>
+            <Search size={15} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
+            <input
+              type="text"
+              placeholder="Buscar etapa..."
+              className="form-control"
+              style={{ border: 'none', background: 'transparent', padding: 0, fontSize: '0.88rem' }}
+              value={searchEtapa}
+              onChange={(e) => setSearchEtapa(e.target.value)}
+            />
+          </div>
+
+          <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <span>Clique em uma etapa para filtrar suas tarefas</span>
+            {selectedEtapaFilter !== 'TODAS' && (
+              <button
+                type="button"
+                onClick={() => setSelectedEtapaFilter('TODAS')}
+                style={{ background: 'transparent', border: 'none', color: 'var(--accent-cyan)', cursor: 'pointer', fontWeight: 700, fontSize: '0.78rem', padding: 0 }}
+              >
+                Mostrar todas
+              </button>
+            )}
+          </div>
+
+          <div className="table-container">
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <td colSpan="3" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhuma etapa encontrada.</td>
+                  <th style={{ width: '85px' }}>#EtapaID</th>
+                  <th>EtapaNome</th>
+                  <th style={{ width: '70px', textAlign: 'center' }}>Tarefas</th>
+                  <th style={{ width: '130px', textAlign: 'right' }}>Ações</th>
                 </tr>
-              ) : (
-                filteredEtapas.map((etapa) => (
-                  <tr key={etapa.EtapaID}>
-                    <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                      #{String(etapa.EtapaID).padStart(3, '0')}
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{etapa.EtapaNome}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
-                        <button onClick={() => handleOpenEditModal(etapa)} className="btn btn-secondary" style={{ padding: '6px' }} title="Editar">
-                          <Edit2 size={14} />
-                        </button>
-                        <button onClick={() => handleDelete(etapa.EtapaID)} className="btn btn-danger" style={{ padding: '6px' }} title="Excluir">
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
+              </thead>
+              <tbody>
+                {filteredEtapas.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px 12px' }}>
+                      Nenhuma etapa encontrada.
                     </td>
                   </tr>
-                ))
+                ) : (
+                  filteredEtapas.map((etapa) => {
+                    const isSelected = String(selectedEtapaFilter) === String(etapa.EtapaID);
+                    const qtdTarefasEtapa = tarefas.filter(t => Number(t.EtapaID) === Number(etapa.EtapaID)).length;
+                    return (
+                      <tr
+                        key={etapa.EtapaID}
+                        onClick={() => setSelectedEtapaFilter(isSelected ? 'TODAS' : String(etapa.EtapaID))}
+                        style={{
+                          cursor: 'pointer',
+                          background: isSelected ? 'rgba(6, 182, 212, 0.14)' : undefined,
+                          borderLeft: isSelected ? '3px solid var(--accent-cyan)' : undefined
+                        }}
+                        title="Clique para filtrar as tarefas desta etapa"
+                      >
+                        <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                          #{String(etapa.EtapaID).padStart(3, '0')}
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{etapa.EtapaNome}</td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span className="badge" style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                            {qtdTarefasEtapa}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                          <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPreview(etapa.EtapaID)}
+                              className="btn btn-secondary"
+                              style={{ padding: '5px', color: 'var(--accent-cyan)' }}
+                              title={`Visualizar Check-list da Etapa #${String(etapa.EtapaID).padStart(3, '0')} - ${etapa.EtapaNome}`}
+                            >
+                              <Eye size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddTarefa(etapa.EtapaID)}
+                              className="btn btn-secondary"
+                              style={{ padding: '5px', color: '#34d399' }}
+                              title={`Adicionar tarefa na Etapa ${etapa.EtapaNome}`}
+                            >
+                              <Plus size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditEtapa(etapa)}
+                              className="btn btn-secondary"
+                              style={{ padding: '5px' }}
+                              title="Editar Etapa"
+                            >
+                              <Edit2 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEtapa(etapa.EtapaID)}
+                              className="btn btn-danger"
+                              style={{ padding: '5px' }}
+                              title="Excluir Etapa"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Painel 2: Check-list (Tarefas) */}
+        <div className="glass-card" style={{ padding: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <ClipboardList size={18} color="var(--accent-cyan)" />
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+                Tarefas do Check-list ({filteredTarefas.length})
+              </h3>
+              {selectedEtapaFilter !== 'TODAS' && (
+                <span
+                  style={{
+                    background: 'rgba(6, 182, 212, 0.15)',
+                    border: '1px solid rgba(6, 182, 212, 0.35)',
+                    color: 'var(--accent-cyan)',
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <span>
+                    Etapa #{String(selectedEtapaFilter).padStart(3, '0')} -{' '}
+                    {etapas.find(e => String(e.EtapaID) === String(selectedEtapaFilter))?.EtapaNome || ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEtapaFilter('TODAS')}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--accent-cyan)', cursor: 'pointer', fontWeight: 800, padding: 0 }}
+                    title="Limpar filtro de etapa"
+                  >
+                    &times;
+                  </button>
+                </span>
               )}
-            </tbody>
-          </table>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => handleOpenPreview(selectedEtapaFilter)}
+                className="btn btn-secondary"
+                style={{ padding: '5px 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--accent-cyan)' }}
+                title="Abrir tela de visualização do Check-list para validação"
+              >
+                <Eye size={14} />
+                <span>Visualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAddTarefa()}
+                className="btn btn-primary"
+                style={{ padding: '5px 12px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <Plus size={14} />
+                <span>Nova Tarefa</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Barra de Busca e Filtro de Etapa */}
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <div style={{ flex: '1 1 220px', display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '6px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)' }}>
+              <Search size={15} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
+              <input
+                type="text"
+                placeholder="Buscar por #TarefaID, título ou etapa..."
+                className="form-control"
+                style={{ border: 'none', background: 'transparent', padding: 0, fontSize: '0.88rem' }}
+                value={searchTarefa}
+                onChange={(e) => setSearchTarefa(e.target.value)}
+              />
+            </div>
+
+            <div style={{ minWidth: '210px' }}>
+              <select
+                className="form-control"
+                style={{ fontSize: '0.88rem', padding: '7px 10px' }}
+                value={selectedEtapaFilter}
+                onChange={(e) => setSelectedEtapaFilter(e.target.value)}
+              >
+                <option value="TODAS">Todas as Etapas</option>
+                {etapas.map((et) => (
+                  <option key={et.EtapaID} value={et.EtapaID}>
+                    #{String(et.EtapaID).padStart(3, '0')} - {et.EtapaNome}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '105px' }}>#TarefaID</th>
+                  <th>TarefaTitulo</th>
+                  <th style={{ width: '210px' }}>Etapa</th>
+                  <th style={{ width: '120px', textAlign: 'center' }}>ExigeAnexo</th>
+                  <th style={{ width: '110px', textAlign: 'right' }}>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTarefas.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '28px 12px' }}>
+                      Nenhuma tarefa de check-list encontrada.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTarefas.map((t) => (
+                    <tr key={t.TarefaID}>
+                      <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                        #{String(t.TarefaID).padStart(5, '0')}
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{t.TarefaTitulo}</td>
+                      <td>
+                        <span
+                          className="badge badge-info"
+                          style={{
+                            background: 'rgba(6, 182, 212, 0.15)',
+                            color: 'var(--accent-cyan)',
+                            border: '1px solid rgba(6, 182, 212, 0.3)'
+                          }}
+                        >
+                          #{String(t.EtapaID).padStart(3, '0')} - {t.EtapaNome || 'Etapa não encontrada'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        {t.ExigeAnexo ? (
+                          <span className="badge badge-success">Sim</span>
+                        ) : (
+                          <span className="badge" style={{ background: 'rgba(148, 163, 184, 0.15)', color: 'var(--text-muted)' }}>
+                            Não
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditTarefa(t)}
+                            className="btn btn-secondary"
+                            style={{ padding: '5px' }}
+                            title="Editar Tarefa"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTarefa(t.TarefaID)}
+                            className="btn btn-danger"
+                            style={{ padding: '5px' }}
+                            title="Excluir Tarefa"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      {/* Modal */}
-      {showModal && (
+      {/* Modal Cadastro/Edição de Etapa */}
+      {showEtapaModal && (
         <div className="modal-overlay">
           <div className="glass-card modal-content" style={{ maxWidth: '480px', width: '95%' }}>
             <div className="modal-header">
-              <h3 className="modal-title">{editMode ? 'Editar Etapa' : 'Nova Etapa'}</h3>
-              <button onClick={() => setShowModal(false)} className="close-btn">&times;</button>
+              <h3 className="modal-title">{editEtapaMode ? 'Editar Etapa' : 'Nova Etapa'}</h3>
+              <button onClick={() => setShowEtapaModal(false)} className="close-btn">&times;</button>
             </div>
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmitEtapa}>
               <div className="form-group">
                 <label className="form-label">#EtapaID (N(3))</label>
                 <input
@@ -9129,248 +9587,23 @@ function Etapas() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
-                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">Cancelar</button>
+                <button type="button" onClick={() => setShowEtapaModal(false)} className="btn btn-secondary">Cancelar</button>
                 <button type="submit" className="btn btn-primary">Salvar Etapa</button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </div>
-  );
-}
 
-// 4.5.1.2. Check-list Page (Tabela CheckList: #TarefaID N(5), TarefaTitulo VChar(60), EtapaID combo box, ExigeAnexo Boolean(1) default Desmarcado)
-function CheckListCadastro() {
-  const [tarefas, setTarefas] = useState([]);
-  const [etapas, setEtapas] = useState([]);
-  const [showModal, setShowModal] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  const [tarefaIdOriginal, setTarefaIdOriginal] = useState(null);
-  const [tarefaId, setTarefaId] = useState('');
-  const [tarefaTitulo, setTarefaTitulo] = useState('');
-  const [etapaId, setEtapaId] = useState('');
-  const [exigeAnexo, setExigeAnexo] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterEtapa, setFilterEtapa] = useState('TODAS');
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  const fetchData = async () => {
-    try {
-      const [resCheck, resEtapas] = await Promise.all([
-        api.get('/checklist-cadastro'),
-        api.get('/etapas')
-      ]);
-      setTarefas(resCheck.data || []);
-      setEtapas(resEtapas.data || []);
-    } catch (err) {
-      setError('Erro ao carregar dados do check-list.');
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const handleOpenAddModal = () => {
-    setEditMode(false);
-    setTarefaIdOriginal(null);
-    const nextId = tarefas.length > 0
-      ? Math.min(99999, Math.max(...tarefas.map(t => Number(t.TarefaID) || 0)) + 1)
-      : 1;
-    setTarefaId(String(nextId));
-    setTarefaTitulo('');
-    setEtapaId(etapas.length > 0 ? String(etapas[0].EtapaID) : '');
-    setExigeAnexo(false); // default Desmarcado
-    setError('');
-    setShowModal(true);
-  };
-
-  const handleOpenEditModal = (item) => {
-    setEditMode(true);
-    setTarefaIdOriginal(item.TarefaID);
-    setTarefaId(String(item.TarefaID));
-    setTarefaTitulo(item.TarefaTitulo || '');
-    setEtapaId(item.EtapaID !== undefined && item.EtapaID !== null ? String(item.EtapaID) : '');
-    setExigeAnexo(Boolean(item.ExigeAnexo));
-    setError('');
-    setShowModal(true);
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
-
-    const parsedId = parseInt(tarefaId, 10);
-    if (isNaN(parsedId) || parsedId < 1 || parsedId > 99999) {
-      setError('TarefaID deve ser um número inteiro de 1 a 99999 (N(5)).');
-      return;
-    }
-    if (!tarefaTitulo.trim()) {
-      setError('O campo TarefaTitulo é obrigatório.');
-      return;
-    }
-    const parsedEtapaId = parseInt(etapaId, 10);
-    if (isNaN(parsedEtapaId)) {
-      setError('Selecione uma Etapa válida.');
-      return;
-    }
-
-    const payload = {
-      TarefaID: parsedId,
-      TarefaTitulo: tarefaTitulo.trim().slice(0, 60),
-      EtapaID: parsedEtapaId,
-      ExigeAnexo: exigeAnexo ? 1 : 0
-    };
-
-    try {
-      if (editMode) {
-        await api.put(`/checklist-cadastro/${tarefaIdOriginal}`, payload);
-        setSuccess('Item do check-list atualizado com sucesso!');
-      } else {
-        await api.post('/checklist-cadastro', payload);
-        setSuccess('Item do check-list cadastrado com sucesso!');
-      }
-      setTimeout(() => setSuccess(''), 3000);
-      setShowModal(false);
-      fetchData();
-    } catch (err) {
-      setError(err.response?.data?.error || 'Erro ao salvar item do check-list.');
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (window.confirm(`Tem certeza que deseja remover a Tarefa #${String(id).padStart(5, '0')}?`)) {
-      try {
-        setError('');
-        await api.delete(`/checklist-cadastro/${id}`);
-        setSuccess('Item do check-list removido com sucesso!');
-        setTimeout(() => setSuccess(''), 3000);
-        fetchData();
-      } catch (err) {
-        setError(err.response?.data?.error || 'Erro ao excluir item do check-list.');
-      }
-    }
-  };
-
-  const filteredTarefas = tarefas.filter(t => {
-    const matchSearch =
-      String(t.TarefaID).includes(searchTerm) ||
-      (t.TarefaTitulo || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (t.EtapaNome || '').toLowerCase().includes(searchTerm.toLowerCase());
-    const matchEtapa = filterEtapa === 'TODAS' || String(t.EtapaID) === String(filterEtapa);
-    return matchSearch && matchEtapa;
-  });
-
-  return (
-    <div>
-      <div className="content-header">
-        <h1 className="page-title">Check-list</h1>
-        <button onClick={handleOpenAddModal} className="btn btn-primary">
-          <Plus size={18} />
-          <span>Nova Tarefa</span>
-        </button>
-      </div>
-
-      {error && <div className="alert alert-danger">{error}</div>}
-      {success && <div className="alert alert-success" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', padding: '12px 16px', borderRadius: '8px', marginBottom: '16px' }}>{success}</div>}
-
-      {/* Filter bar */}
-      <div className="glass-card" style={{ marginBottom: '24px', padding: '16px', display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ flex: '1 1 260px', display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '8px 16px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--glass-border)' }}>
-          <Search size={18} style={{ color: 'var(--text-muted)', marginRight: '8px' }} />
-          <input
-            type="text"
-            placeholder="Buscar por código, título da tarefa ou etapa..."
-            className="form-control"
-            style={{ border: 'none', background: 'transparent', padding: 0 }}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-
-        <div style={{ minWidth: '220px' }}>
-          <select
-            className="form-control"
-            value={filterEtapa}
-            onChange={(e) => setFilterEtapa(e.target.value)}
-          >
-            <option value="TODAS">Todas as Etapas</option>
-            {etapas.map((et) => (
-              <option key={et.EtapaID} value={et.EtapaID}>
-                #{String(et.EtapaID).padStart(3, '0')} - {et.EtapaNome}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* List */}
-      <div className="glass-card">
-        <div className="table-container">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th style={{ width: '130px' }}>#TarefaID</th>
-                <th>TarefaTitulo</th>
-                <th style={{ width: '240px' }}>Etapa</th>
-                <th style={{ width: '150px', textAlign: 'center' }}>ExigeAnexo</th>
-                <th style={{ width: '140px', textAlign: 'right' }}>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTarefas.length === 0 ? (
-                <tr>
-                  <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhuma tarefa de check-list encontrada.</td>
-                </tr>
-              ) : (
-                filteredTarefas.map((t) => (
-                  <tr key={t.TarefaID}>
-                    <td style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>
-                      #{String(t.TarefaID).padStart(5, '0')}
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{t.TarefaTitulo}</td>
-                    <td>
-                      <span className="badge badge-info" style={{ background: 'rgba(6, 182, 212, 0.15)', color: 'var(--accent-cyan)', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
-                        #{String(t.EtapaID).padStart(3, '0')} - {t.EtapaNome || 'Etapa não encontrada'}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      {t.ExigeAnexo ? (
-                        <span className="badge badge-success">Sim</span>
-                      ) : (
-                        <span className="badge" style={{ background: 'rgba(148, 163, 184, 0.15)', color: 'var(--text-muted)' }}>Não</span>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div className="flex-gap-2" style={{ justifyContent: 'flex-end' }}>
-                        <button onClick={() => handleOpenEditModal(t)} className="btn btn-secondary" style={{ padding: '6px' }} title="Editar">
-                          <Edit2 size={14} />
-                        </button>
-                        <button onClick={() => handleDelete(t.TarefaID)} className="btn btn-danger" style={{ padding: '6px' }} title="Excluir">
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Modal */}
-      {showModal && (
+      {/* Modal Cadastro/Edição de Tarefa do Check-list */}
+      {showTarefaModal && (
         <div className="modal-overlay">
           <div className="glass-card modal-content" style={{ maxWidth: '520px', width: '95%' }}>
             <div className="modal-header">
-              <h3 className="modal-title">{editMode ? 'Editar Tarefa do Check-list' : 'Nova Tarefa do Check-list'}</h3>
-              <button onClick={() => setShowModal(false)} className="close-btn">&times;</button>
+              <h3 className="modal-title">{editTarefaMode ? 'Editar Tarefa do Check-list' : 'Nova Tarefa do Check-list'}</h3>
+              <button onClick={() => setShowTarefaModal(false)} className="close-btn">&times;</button>
             </div>
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmitTarefa}>
               <div className="form-group">
                 <label className="form-label">#TarefaID (N(5))</label>
                 <input
@@ -9401,8 +9634,8 @@ function CheckListCadastro() {
                 <label className="form-label">EtapaID (Etapa)</label>
                 <select
                   className="form-control"
-                  value={etapaId}
-                  onChange={(e) => setEtapaId(e.target.value)}
+                  value={tarefaEtapaId}
+                  onChange={(e) => setTarefaEtapaId(e.target.value)}
                   required
                 >
                   <option value="">Selecione uma etapa...</option>
@@ -9414,7 +9647,7 @@ function CheckListCadastro() {
                 </select>
                 {etapas.length === 0 && (
                   <small style={{ color: '#fbbf24', display: 'block', marginTop: '4px' }}>
-                    Nenhuma etapa cadastrada. Cadastre uma etapa em Geral &gt; Etapa primeiro.
+                    Nenhuma etapa cadastrada. Cadastre uma Etapa primeiro.
                   </small>
                 )}
               </div>
@@ -9432,10 +9665,226 @@ function CheckListCadastro() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
-                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary">Cancelar</button>
+                <button type="button" onClick={() => setShowTarefaModal(false)} className="btn btn-secondary">Cancelar</button>
                 <button type="submit" className="btn btn-primary">Salvar Tarefa</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Visualização / Simulação do Check-list para Validação do Usuário */}
+      {showPreviewModal && (
+        <div className="modal-overlay" onClick={() => setShowPreviewModal(false)}>
+          <div
+            className="glass-card modal-content"
+            style={{ maxWidth: '820px', width: '95%', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header" style={{ borderBottom: '1px solid var(--glass-border)', paddingBottom: '12px' }}>
+              <div>
+                <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <ClipboardCheck size={20} color="var(--accent-cyan)" />
+                  <span>Visualização e Validação do Check-list</span>
+                </h3>
+                <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  Simule a execução do check-list agrupado por etapa para validar os itens cadastrados e a exigência de anexo.
+                </p>
+              </div>
+              <button onClick={() => setShowPreviewModal(false)} className="close-btn">&times;</button>
+            </div>
+
+            {/* Barra de Filtro e Progresso na Visualização */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', flexWrap: 'wrap', padding: '14px 0', borderBottom: '1px solid var(--glass-border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-muted)' }}>Filtrar Etapa:</label>
+                <select
+                  className="form-control"
+                  style={{ minWidth: '240px', padding: '6px 10px', fontSize: '0.88rem' }}
+                  value={previewEtapaFilter}
+                  onChange={(e) => setPreviewEtapaFilter(e.target.value)}
+                >
+                  <option value="TODAS">Todas as Etapas ({etapas.length})</option>
+                  {etapas.map((et) => (
+                    <option key={et.EtapaID} value={et.EtapaID}>
+                      #{String(et.EtapaID).padStart(3, '0')} - {et.EtapaNome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                  Simulação: <strong style={{ color: 'var(--accent-cyan)' }}>{totalConcluidasPreview}</strong> de <strong>{totalTarefasPreview}</strong> concluída(s)
+                </span>
+                {Object.keys(previewChecks).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewChecks({})}
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                  >
+                    Limpar marcações
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Conteúdo do Check-list Agrupado por Etapa */}
+            <div style={{ overflowY: 'auto', padding: '16px 2px', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {etapasParaPreview.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>
+                  Nenhuma etapa cadastrada para visualizar.
+                </div>
+              ) : (
+                etapasParaPreview.map((etapa) => {
+                  const tarefasDaEtapa = tarefas.filter(t => Number(t.EtapaID) === Number(etapa.EtapaID));
+                  const concluidasEtapa = tarefasDaEtapa.filter(t => previewChecks[t.TarefaID]).length;
+
+                  return (
+                    <div
+                      key={etapa.EtapaID}
+                      style={{
+                        background: 'rgba(15, 23, 42, 0.5)',
+                        border: '1px solid var(--glass-border)',
+                        borderRadius: '10px',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {/* Cabeçalho da Etapa */}
+                      <div
+                        style={{
+                          padding: '12px 16px',
+                          background: 'rgba(6, 182, 212, 0.1)',
+                          borderBottom: '1px solid var(--glass-border)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '8px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span
+                            style={{
+                              background: 'var(--accent-cyan)',
+                              color: '#0f172a',
+                              fontWeight: 800,
+                              fontSize: '0.78rem',
+                              padding: '2px 8px',
+                              borderRadius: '6px'
+                            }}
+                          >
+                            ETAPA #{String(etapa.EtapaID).padStart(3, '0')}
+                          </span>
+                          <span style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-main)' }}>
+                            {etapa.EtapaNome}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                          {concluidasEtapa}/{tarefasDaEtapa.length} tarefa(s)
+                        </span>
+                      </div>
+
+                      {/* Lista de Tarefas da Etapa */}
+                      {tarefasDaEtapa.length === 0 ? (
+                        <div style={{ padding: '16px', color: 'var(--text-muted)', fontSize: '0.86rem', fontStyle: 'italic' }}>
+                          Nenhuma tarefa cadastrada para esta etapa.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                          {tarefasDaEtapa.map((t, idx) => {
+                            const checked = Boolean(previewChecks[t.TarefaID]);
+                            return (
+                              <div
+                                key={t.TarefaID}
+                                onClick={() => togglePreviewCheck(t.TarefaID)}
+                                style={{
+                                  padding: '12px 16px',
+                                  borderBottom: idx < tarefasDaEtapa.length - 1 ? '1px solid rgba(255,255,255,0.06)' : 'none',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '12px',
+                                  cursor: 'pointer',
+                                  background: checked ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
+                                  transition: 'background 0.15s ease'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {}}
+                                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#10b981' }}
+                                  />
+                                  <div>
+                                    <div
+                                      style={{
+                                        fontWeight: 600,
+                                        fontSize: '0.92rem',
+                                        color: checked ? '#34d399' : 'var(--text-main)',
+                                        textDecoration: checked ? 'line-through' : 'none'
+                                      }}
+                                    >
+                                      {t.TarefaTitulo}
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                      Código da Tarefa: #{String(t.TarefaID).padStart(5, '0')}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  {t.ExigeAnexo ? (
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                        background: 'rgba(245, 158, 11, 0.15)',
+                                        border: '1px solid rgba(245, 158, 11, 0.4)',
+                                        color: '#fbbf24',
+                                        padding: '4px 10px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.76rem',
+                                        fontWeight: 700
+                                      }}
+                                      title="Esta tarefa exige anexo comprobatório"
+                                    >
+                                      <Paperclip size={13} />
+                                      <span>Exige Anexo</span>
+                                    </span>
+                                  ) : (
+                                    <span
+                                      style={{
+                                        fontSize: '0.75rem',
+                                        color: 'var(--text-muted)',
+                                        padding: '3px 8px',
+                                        borderRadius: '999px',
+                                        background: 'rgba(148, 163, 184, 0.1)'
+                                      }}
+                                    >
+                                      Sem anexo obrigatório
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '14px', borderTop: '1px solid var(--glass-border)' }}>
+              <button type="button" onClick={() => setShowPreviewModal(false)} className="btn btn-primary">
+                Fechar Visualização
+              </button>
+            </div>
           </div>
         </div>
       )}
