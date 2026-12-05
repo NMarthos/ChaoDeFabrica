@@ -3067,63 +3067,43 @@ const handleGerarOrcamentoImpresso = async (orc, projs = [], versaoInfo = null) 
     `;
   }).join('');
 
-  const projetosRows = (effectiveProjs || []).map((p, idx) => {
-    const rawImages = (projectItemsMap[p.id] || []).filter(item => {
+  const getMateriaisProposta = (projId) => {
+    const rawImages = (projectItemsMap[projId] || []).filter(item => {
       if (!item.MaterialImagem) return false;
       return item.ExibirNaProposta === 'Sim' || item.ExibirNaProposta === true;
     });
     const seenRefs = new Set();
-    const propImages = rawImages.filter(item => {
+    return rawImages.filter(item => {
       const key = item.MaterialReferencia || item.MaterialImagem;
       if (seenRefs.has(key)) return false;
       seenRefs.add(key);
       return true;
     });
+  };
 
-    const imagesRowHtml = propImages.length > 0 ? `
-      <tr style="border-bottom: 1px solid #cbd5e1; background: #fafbfc;">
-        <td colspan="4" style="padding: 8px 14px 14px 14px; vertical-align: top;">
-          <div style="font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">Materiais e Acabamentos:</div>
-          <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start;">
-            ${propImages.map(img => `
-              <div style="display: flex; flex-direction: column; align-items: center; width: 72px; text-align: center;">
-                <img 
-                  src="${getMediaUrl(img.MaterialImagem)}" 
-                  alt="${img.MaterialDescricao || ''}" 
-                  style="width: 62px; height: 62px; object-fit: cover; border-radius: 6px; border: 1.5px solid #cbd5e1; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.08);"
-                />
-                <span style="font-size: 9.5px; color: #475569; margin-top: 3px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 72px;" title="${img.MaterialDescricao || ''}">
-                  ${img.MaterialDescricao || ''}
-                </span>
-              </div>
-            `).join('')}
-          </div>
-        </td>
-      </tr>
-    ` : '';
-
+  const projetosRows = (effectiveProjs || []).map((p, idx) => {
     return `
-      <tr style="border-top: 1px solid #cbd5e1; ${propImages.length > 0 ? 'border-bottom: none;' : 'border-bottom: 1px solid #cbd5e1;'}">
-        <td style="text-align: center; font-weight: bold; width: 40px; vertical-align: top; padding-top: 14px; ${propImages.length > 0 ? 'padding-bottom: 6px; border-bottom: none;' : ''}">${idx + 1}</td>
-        <td style="font-weight: bold; font-size: 14px; width: 220px; vertical-align: top; padding-top: 14px; ${propImages.length > 0 ? 'padding-bottom: 6px; border-bottom: none;' : ''}">${p.nome || `Projeto #${p.id}`}</td>
-        <td style="color: #374151; font-size: 13px; vertical-align: top; padding-top: 14px; ${propImages.length > 0 ? 'padding-bottom: 6px; border-bottom: none;' : ''}">
+      <tr style="border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1;">
+        <td style="text-align: center; font-weight: bold; width: 40px; vertical-align: top; padding-top: 14px; padding-bottom: 14px;">${idx + 1}</td>
+        <td style="font-weight: bold; font-size: 14px; width: 220px; vertical-align: top; padding-top: 14px; padding-bottom: 14px;">${p.nome || `Projeto #${p.id}`}</td>
+        <td style="color: #374151; font-size: 13px; vertical-align: top; padding-top: 14px; padding-bottom: 14px;">
           <div style="white-space: pre-wrap; word-break: break-word;">${p.descricao ? p.descricao.replace(/</g, '&lt;').replace(/>/g, '&gt;') : '-'}</div>
         </td>
-        <td style="text-align: right; font-weight: bold; font-size: 14px; color: #111827; width: 140px; vertical-align: top; padding-top: 14px; ${propImages.length > 0 ? 'padding-bottom: 6px; border-bottom: none;' : ''}">
+        <td style="text-align: right; font-weight: bold; font-size: 14px; color: #111827; width: 140px; vertical-align: top; padding-top: 14px; padding-bottom: 14px;">
           ${formatCurrency(p.preco_venda_final || p.preco_venda_sugerido || 0)}
         </td>
       </tr>
-      ${imagesRowHtml}
     `;
   }).join('');
 
-  // Montar galeria de imagens/anexos dos projetos marcados com exibir_na_proposta = 'Sim'
+  // Montar galeria de imagens/anexos e materiais/acabamentos dos projetos marcados com exibir_na_proposta = 'Sim'
   const projetosComImagens = (effectiveProjs || []).map(p => {
     const anexos = (projectAnexosMap[p.id] || []).filter(a => 
       isImageAttachment(a) && (a.exibir_na_proposta !== 'Nao')
     );
-    return { ...p, anexosImagens: anexos };
-  }).filter(p => p.anexosImagens && p.anexosImagens.length > 0);
+    const materiaisImagens = getMateriaisProposta(p.id);
+    return { ...p, anexosImagens: anexos, materiaisImagens };
+  }).filter(p => (p.anexosImagens && p.anexosImagens.length > 0) || (p.materiaisImagens && p.materiaisImagens.length > 0));
 
   const galeriaImagensHtml = projetosComImagens.length > 0 ? `
     <div style="margin-bottom: 30px; page-break-inside: avoid;">
@@ -3132,26 +3112,47 @@ const handleGerarOrcamentoImpresso = async (orc, projs = [], versaoInfo = null) 
       </div>
       <div style="display: flex; flex-direction: column; gap: 20px;">
         ${projetosComImagens.map(p => `
-          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; page-break-inside: avoid;">
             <div style="font-size: 13.5px; font-weight: 700; color: #0369a1; margin-bottom: 10px;">
               📁 ${p.nome || `Projeto #${p.id}`}
             </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;">
-              ${p.anexosImagens.map(img => `
-                <div style="background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                  <div style="width: 100%; height: 160px; overflow: hidden; border-radius: 4px; background: #f1f5f9; display: flex; align-items: center; justify-content: center; margin-bottom: 6px;">
-                    <img 
-                      src="${getMediaUrl(img.caminho)}" 
-                      alt="${img.nome_original || 'Anexo'}" 
-                      style="max-width: 100%; max-height: 100%; object-fit: contain;" 
-                    />
+            ${p.anexosImagens.length > 0 ? `
+              <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;">
+                ${p.anexosImagens.map(img => `
+                  <div style="background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="width: 100%; height: 160px; overflow: hidden; border-radius: 4px; background: #f1f5f9; display: flex; align-items: center; justify-content: center; margin-bottom: 6px;">
+                      <img 
+                        src="${getMediaUrl(img.caminho)}" 
+                        alt="${img.nome_original || 'Anexo'}" 
+                        style="max-width: 100%; max-height: 100%; object-fit: contain;" 
+                      />
+                    </div>
+                    <div style="font-size: 11px; font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${img.nome_original || ''}">
+                      ${img.nome_original || 'Imagem'}
+                    </div>
                   </div>
-                  <div style="font-size: 11px; font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${img.nome_original || ''}">
-                    ${img.nome_original || 'Imagem'}
-                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+            ${p.materiaisImagens.length > 0 ? `
+              <div style="${p.anexosImagens.length > 0 ? 'margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0;' : ''}">
+                <div style="font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Materiais e Acabamentos:</div>
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start;">
+                  ${p.materiaisImagens.map(img => `
+                    <div style="display: flex; flex-direction: column; align-items: center; width: 72px; text-align: center;">
+                      <img 
+                        src="${getMediaUrl(img.MaterialImagem)}" 
+                        alt="${img.MaterialDescricao || ''}" 
+                        style="width: 62px; height: 62px; object-fit: cover; border-radius: 6px; border: 1.5px solid #cbd5e1; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.08);"
+                      />
+                      <span style="font-size: 9.5px; color: #475569; margin-top: 3px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 72px;" title="${img.MaterialDescricao || ''}">
+                        ${img.MaterialDescricao || ''}
+                      </span>
+                    </div>
+                  `).join('')}
                 </div>
-              `).join('')}
-            </div>
+              </div>
+            ` : ''}
           </div>
         `).join('')}
       </div>
@@ -32612,8 +32613,20 @@ function PropostaPublica() {
     const anexos = (anexosPorProjeto?.[p.id] || []).filter(a => 
       isImageAttachment(a) && (a.exibir_na_proposta !== 'Nao')
     );
-    return { ...p, anexosImagens: anexos };
-  }).filter(p => p.anexosImagens && p.anexosImagens.length > 0);
+    const itensProj = itensPorProjeto?.[p.id] || [];
+    const rawImages = itensProj.filter(item => {
+      if (!item.MaterialImagem) return false;
+      return item.ExibirNaProposta === 'Sim' || item.ExibirNaProposta === true;
+    });
+    const seenRefs = new Set();
+    const materiaisImagens = rawImages.filter(item => {
+      const key = item.MaterialReferencia || item.MaterialImagem;
+      if (seenRefs.has(key)) return false;
+      seenRefs.add(key);
+      return true;
+    });
+    return { ...p, anexosImagens: anexos, materiaisImagens };
+  }).filter(p => (p.anexosImagens && p.anexosImagens.length > 0) || (p.materiaisImagens && p.materiaisImagens.length > 0));
 
   // Selecionar forma de pagamento aplicável
   const activeFormas = (formas_pagamento || []).filter(f => f.ativo !== 'Nao');
@@ -32804,58 +32817,18 @@ function PropostaPublica() {
           </thead>
           <tbody>
             {(projetos && projetos.length > 0) ? (
-              projetos.map((p, idx) => {
-                const itensProj = itensPorProjeto[p.id] || [];
-                const rawImages = itensProj.filter(item => {
-                  if (!item.MaterialImagem) return false;
-                  return item.ExibirNaProposta === 'Sim' || item.ExibirNaProposta === true;
-                });
-                const seenRefs = new Set();
-                const propImages = rawImages.filter(item => {
-                  const key = item.MaterialReferencia || item.MaterialImagem;
-                  if (seenRefs.has(key)) return false;
-                  seenRefs.add(key);
-                  return true;
-                });
-
-                return (
-                  <React.Fragment key={p.id}>
-                    <tr style={{ borderTop: '1px solid #cbd5e1', borderBottom: propImages.length > 0 ? 'none' : '1px solid #cbd5e1' }}>
-                      <td style={{ textAlign: 'center', fontWeight: 'bold', width: '40px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: propImages.length > 0 ? '6px' : '14px' }}>{idx + 1}</td>
-                      <td style={{ fontWeight: 'bold', fontSize: '14px', width: '220px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: propImages.length > 0 ? '6px' : '14px' }}>{p.nome}</td>
-                      <td style={{ color: '#374151', fontSize: '13px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: propImages.length > 0 ? '6px' : '14px' }}>
-                        <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{p.descricao || '-'}</div>
-                      </td>
-                      <td style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '14px', color: '#111827', width: '140px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: propImages.length > 0 ? '6px' : '14px' }}>
-                        {formatCurrency(p.preco_venda_final || 0)}
-                      </td>
-                    </tr>
-                    {propImages.length > 0 && (
-                      <tr style={{ borderBottom: '1px solid #cbd5e1', background: '#fafbfc' }}>
-                        <td colSpan={4} style={{ padding: '8px 14px 14px 14px', verticalAlign: 'top' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                            Materiais e Acabamentos:
-                          </div>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-start' }}>
-                            {propImages.map((img, imgIdx) => (
-                              <div key={imgIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '72px', textAlign: 'center' }}>
-                                <img 
-                                  src={getMediaUrl(img.MaterialImagem)} 
-                                  alt={img.MaterialDescricao || ''} 
-                                  style={{ width: '62px', height: '62px', objectFit: 'cover', borderRadius: '6px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }} 
-                                />
-                                <span style={{ fontSize: '9.5px', color: '#475569', marginTop: '3px', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', maxWidth: '72px' }} title={img.MaterialDescricao || ''}>
-                                  {img.MaterialDescricao || ''}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })
+              projetos.map((p, idx) => (
+                <tr key={p.id} style={{ borderTop: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1' }}>
+                  <td style={{ textAlign: 'center', fontWeight: 'bold', width: '40px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: '14px' }}>{idx + 1}</td>
+                  <td style={{ fontWeight: 'bold', fontSize: '14px', width: '220px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: '14px' }}>{p.nome}</td>
+                  <td style={{ color: '#374151', fontSize: '13px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: '14px' }}>
+                    <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{p.descricao || '-'}</div>
+                  </td>
+                  <td style={{ textAlign: 'right', fontWeight: 'bold', fontSize: '14px', color: '#111827', width: '140px', verticalAlign: 'top', paddingTop: '14px', paddingBottom: '14px' }}>
+                    {formatCurrency(p.preco_venda_final || 0)}
+                  </td>
+                </tr>
+              ))
             ) : (
               <tr>
                 <td colSpan="4" style={{ textAlign: 'center', color: '#94a3b8', padding: '24px' }}>Nenhum projeto associado a este orçamento.</td>
@@ -33011,27 +32984,50 @@ function PropostaPublica() {
                   <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0369a1', marginBottom: '12px' }}>
                     📁 {p.nome}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
-                    {p.anexosImagens.map((img) => (
-                      <div 
-                        key={img.id} 
-                        style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '8px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', cursor: 'pointer' }}
-                        onClick={() => window.open(getMediaUrl(img.caminho), '_blank')}
-                        title="Clique para abrir imagem em tamanho original"
-                      >
-                        <div style={{ width: '100%', height: '160px', overflow: 'hidden', borderRadius: '4px', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '6px' }}>
-                          <img 
-                            src={getMediaUrl(img.caminho)} 
-                            alt={img.nome_original} 
-                            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} 
-                          />
+                  {p.anexosImagens && p.anexosImagens.length > 0 && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
+                      {p.anexosImagens.map((img) => (
+                        <div 
+                          key={img.id} 
+                          style={{ background: '#fff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '8px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', cursor: 'pointer' }}
+                          onClick={() => window.open(getMediaUrl(img.caminho), '_blank')}
+                          title="Clique para abrir imagem em tamanho original"
+                        >
+                          <div style={{ width: '100%', height: '160px', overflow: 'hidden', borderRadius: '4px', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '6px' }}>
+                            <img 
+                              src={getMediaUrl(img.caminho)} 
+                              alt={img.nome_original} 
+                              style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} 
+                            />
+                          </div>
+                          <div style={{ fontSize: '11px', fontWeight: 600, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={img.nome_original}>
+                            {img.nome_original}
+                          </div>
                         </div>
-                        <div style={{ fontSize: '11px', fontWeight: 600, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={img.nome_original}>
-                          {img.nome_original}
-                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {p.materiaisImagens && p.materiaisImagens.length > 0 && (
+                    <div style={p.anexosImagens && p.anexosImagens.length > 0 ? { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' } : undefined}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        Materiais e Acabamentos:
                       </div>
-                    ))}
-                  </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-start' }}>
+                        {p.materiaisImagens.map((img, imgIdx) => (
+                          <div key={imgIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '72px', textAlign: 'center' }}>
+                            <img 
+                              src={getMediaUrl(img.MaterialImagem)} 
+                              alt={img.MaterialDescricao || ''} 
+                              style={{ width: '62px', height: '62px', objectFit: 'cover', borderRadius: '6px', border: '1.5px solid #cbd5e1', background: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }} 
+                            />
+                            <span style={{ fontSize: '9.5px', color: '#475569', marginTop: '3px', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', maxWidth: '72px' }} title={img.MaterialDescricao || ''}>
+                              {img.MaterialDescricao || ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
