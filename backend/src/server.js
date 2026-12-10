@@ -4912,6 +4912,8 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
 
     const rawRows = [];
     let currentCategoria = '';
+    let colBounds = null;
+    let pendingPrefix = null;
 
     for (let p = 1; p <= pdfDoc.numPages; p++) {
       const page = await pdfDoc.getPage(p);
@@ -4930,30 +4932,109 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
       }
 
       const sortedYs = Object.keys(byY).sort((a, b) => Number(b) - Number(a));
-      for (const yKey of sortedYs) {
+      let pageHasFirstHeader = false;
+      let lastItemOnPage = null;
+      let lastItemY = null;
+
+      for (let yi = 0; yi < sortedYs.length; yi++) {
+        const yKey = sortedYs[yi];
+        const yNum = Number(yKey);
         const tokens = byY[yKey].sort((a, b) => a.x - b.x);
         const fullLine = tokens.map(t => t.str.trim()).join(' ');
+        const fullLower = fullLine.toLowerCase();
 
-        // Identifica título de categoria/seção (ex: "- Acessórios Fabricados", "- Componentes", "- Cozinhas")
-        if (tokens[0].x >= 52 && tokens[0].x <= 66 && tokens[0].str.trim().startsWith('-')) {
+        // Ignora rodapés, totais e blocos de cabeçalho de cliente
+        if (
+          fullLower.includes('promob studio') ||
+          fullLower.includes('razão social:') ||
+          fullLower.includes('razao social:') ||
+          fullLower.includes('total final:') ||
+          fullLower.includes('dados do cliente:')
+        ) {
+          continue;
+        }
+
+        // Detecta linha de cabeçalho da tabela dinamicamente (independe de margem, escala ou tamanho da logo)
+        const tItem = tokens.find(t => /^item$/i.test(t.str.trim()));
+        const tRep = tokens.find(t => /^rep$/i.test(t.str.trim()));
+        const tQtd = tokens.find(t => /^qtd$/i.test(t.str.trim()));
+        const tRef = tokens.find(t => /^refer[eê]ncia$/i.test(t.str.trim()));
+        const tDesc = tokens.find(t => /^descri[cç][aã]o$/i.test(t.str.trim()));
+        const tDim = tokens.find(t => /^dimens[oõ]es$/i.test(t.str.trim()));
+        if (tItem && tRep && tQtd && tRef && tDesc) {
+          const repStart = (tItem.x + tRep.x) / 2;
+          const qtdStart = (tRep.x + tQtd.x) / 2;
+          const qtdHalf = tQtd.x - qtdStart;
+          const refStart = tQtd.x + qtdHalf * 1.15;
+          const descStart = tRef.x + (tRef.x - refStart);
+          const dimStart = tDim
+            ? Math.min(tDesc.x + (tDesc.x - descStart), tDim.x - 25)
+            : (tDesc.x + (tDesc.x - descStart));
+
+          // Procura coluna Preço na mesma linha ou na linha imediatamente acima/abaixo (±10pt)
+          let tPreco = tokens.find(t => /^pre[cç]o/i.test(t.str.trim()));
+          if (!tPreco) {
+            for (const neighborIdx of [yi - 1, yi + 1]) {
+              if (neighborIdx >= 0 && neighborIdx < sortedYs.length) {
+                const nY = Number(sortedYs[neighborIdx]);
+                if (Math.abs(nY - yNum) <= 10) {
+                  const found = byY[sortedYs[neighborIdx]].find(t => /^pre[cç]o/i.test(t.str.trim()));
+                  if (found) {
+                    tPreco = found;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
+          const precoStart = tPreco
+            ? (tDim ? (tDim.x + tPreco.x) / 2 : dimStart + 100)
+            : (tDim ? tDim.x + (tDim.x - dimStart) * 1.1 : dimStart + 110);
+
+          colBounds = {
+            itemMin: tItem.x - 15,
+            repStart,
+            qtdStart,
+            refStart,
+            descStart,
+            dimStart,
+            precoStart,
+            headerX: tItem.x
+          };
+          pageHasFirstHeader = true;
+          continue;
+        }
+
+        // Identifica título de categoria/seção (ex: "- Acessórios", "- Componentes", "- Dormitórios", "- Cozinhas")
+        if (tokens[0].str.trim().startsWith('-') && (!colBounds || Math.abs(tokens[0].x - colBounds.headerX) <= 25)) {
           const catName = fullLine.replace(/^-\s*/, '').trim();
-          if (Number(yKey) < 156 || !currentCategoria) {
-            currentCategoria = catName;
+          if (catName && !/^mail:/i.test(catName)) {
+            if (!currentCategoria || pageHasFirstHeader) {
+              currentCategoria = catName;
+            }
           }
           continue;
         }
 
-        // Identifica linha de tabela iniciando com o número inteiro da coluna Item
-        if (tokens[0].x < 85 && /^\d+$/.test(tokens[0].str.trim())) {
-          const itemNum = parseInt(tokens[0].str.trim(), 10);
-          const repToken = tokens.find(t => t.x >= 90 && t.x < 125 && /^\d+$/.test(t.str.trim()));
-          const qtdTokens = tokens.filter(t => t.x >= 125 && t.x < 180);
-          const refTokens = tokens.filter(t => t.x >= 180 && t.x < 375);
-          const descTokens = tokens.filter(t => t.x >= 375 && t.x < 630);
-          const dimTokens = tokens.filter(t => t.x >= 630 && t.x < 740);
-          const precoTokens = tokens.filter(t => t.x >= 740);
+        if (!colBounds) continue;
 
-          if (repToken && qtdTokens.length > 0 && descTokens.length > 0) {
+        // Identifica linha de tabela iniciando com o número inteiro da coluna Item
+        const isItemLine =
+          tokens[0].x >= colBounds.itemMin &&
+          tokens[0].x < colBounds.repStart &&
+          /^\d+$/.test(tokens[0].str.trim());
+
+        if (isItemLine) {
+          const itemNum = parseInt(tokens[0].str.trim(), 10);
+          const repToken = tokens.find(t => t.x >= colBounds.repStart && t.x < colBounds.qtdStart && /^\d+$/.test(t.str.trim()));
+          const qtdTokens = tokens.filter(t => t.x >= colBounds.qtdStart && t.x < colBounds.refStart);
+          const refTokens = tokens.filter(t => t.x >= colBounds.refStart && t.x < colBounds.descStart);
+          const descTokens = tokens.filter(t => t.x >= colBounds.descStart && t.x < colBounds.dimStart);
+          const dimTokens = tokens.filter(t => t.x >= colBounds.dimStart && t.x < colBounds.precoStart);
+          const precoTokens = tokens.filter(t => t.x >= colBounds.precoStart);
+
+          if (repToken && qtdTokens.length > 0) {
             const qtdTexto = qtdTokens.map(t => t.str.trim()).join(' ').replace(/\s+/g, ' ').trim();
             const qtdMatch = qtdTexto.match(/^([\d.,]+)\s*(.*)$/);
             let qtdNum = 0;
@@ -4972,7 +5053,23 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
               }
             }
 
-            rawRows.push({
+            // Combina eventual prefixo de descrição multi-linha (linha acima do item ou no rodapé da página anterior)
+            const descParts = [];
+            let descX = null;
+            if (pendingPrefix) {
+              descParts.push(pendingPrefix.text);
+              descX = pendingPrefix.x;
+              pendingPrefix = null;
+            }
+            if (descTokens.length > 0) {
+              const lineDesc = descTokens.map(t => t.str).join('').replace(/\s+/g, ' ').trim();
+              if (lineDesc) {
+                descParts.push(lineDesc);
+                if (descX === null) descX = descTokens[0].x;
+              }
+            }
+
+            const rowObj = {
               categoria: currentCategoria || null,
               item: itemNum,
               rep: parseInt(repToken.str.trim(), 10) || 1,
@@ -4980,26 +5077,66 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
               unidade: unidadeStr || null,
               qtd_texto: qtdTexto,
               referencia: refTokens.map(t => t.str).join('').trim() || null,
-              descricao: descTokens.map(t => t.str).join('').replace(/\s+/g, ' ').trim(),
-              descX: descTokens[0].x,
+              descricao: descParts.join(' ').replace(/\s+/g, ' ').trim(),
+              descX,
               dimensoes: dimTokens.map(t => t.str).join('').trim() || null,
               preco: precoVal
-            });
+            };
+
+            rawRows.push(rowObj);
+            lastItemOnPage = rowObj;
+            lastItemY = yNum;
+          }
+          continue;
+        }
+
+        // Trata linhas que possuem texto exclusivo na coluna Descrição (descrições quebradas em 2+ linhas)
+        const allInDesc = tokens.every(t => t.x >= colBounds.descStart && t.x < colBounds.dimStart);
+        if (allInDesc) {
+          const textPart = tokens.map(t => t.str).join('').replace(/\s+/g, ' ').trim();
+          if (!textPart || /^pre[cç]o$/i.test(textPart) || /^final$/i.test(textPart)) continue;
+
+          if (lastItemOnPage && lastItemY !== null && (lastItemY - yNum) <= 9) {
+            // Continuação (linha inferior) da descrição do item imediatamente acima
+            lastItemOnPage.descricao = (lastItemOnPage.descricao ? `${lastItemOnPage.descricao} ` : '') + textPart;
+            if (lastItemOnPage.descX === null) {
+              lastItemOnPage.descX = tokens[0].x;
+            }
+            lastItemY = yNum;
+          } else {
+            // Prefixo (linha superior) da descrição do próximo item (preserva o X com indentação da 1ª linha)
+            if (pendingPrefix) {
+              pendingPrefix.text = `${pendingPrefix.text} ${textPart}`;
+            } else {
+              pendingPrefix = { text: textPart, x: tokens[0].x };
+            }
           }
         }
       }
     }
 
     if (rawRows.length > 0 && finalProjectId) {
-      // Calcula o nível de hierarquia de indentação da coluna Descrição (passo padrão no PDF = 6.75pt a partir da margem base ~385.28pt)
-      const minX = Math.min(...rawRows.map(r => r.descX));
-      const stepPts = 6.75;
+      // Calcula dinamicamente a margem base e o passo de indentação da coluna Descrição
+      const validXs = rawRows.filter(r => r.descX !== null && r.descX !== undefined).map(r => r.descX);
+      const minX = validXs.length > 0 ? Math.min(...validXs) : 0;
+      const distinctXs = Array.from(new Set(validXs.map(x => Math.round(x * 2) / 2))).sort((a, b) => a - b);
+      let stepPts = 6.75;
+      const diffs = [];
+      for (let i = 1; i < distinctXs.length; i++) {
+        const d = distinctXs[i] - distinctXs[i - 1];
+        if (d > 2) diffs.push(d);
+      }
+      if (diffs.length > 0) {
+        stepPts = Math.min(...diffs);
+      }
+
       const parentByLevel = {};
 
       await db.run('DELETE FROM Projeto_Listagem WHERE empresa_id = ? AND projeto_id = ?', [empresaId, finalProjectId]);
 
       for (const row of rawRows) {
-        const nivel = 1 + Math.max(0, Math.round((row.descX - minX) / stepPts));
+        const xVal = (row.descX !== null && row.descX !== undefined) ? row.descX : minX;
+        const nivel = 1 + Math.max(0, Math.round((xVal - minX) / stepPts));
         parentByLevel[nivel] = row.item;
         // Limpa níveis mais profundos anteriores
         Object.keys(parentByLevel).forEach(k => {
@@ -5030,7 +5167,7 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
             row.unidade,
             row.qtd_texto,
             row.referencia,
-            row.descricao,
+            row.descricao || row.referencia || `Item ${row.item}`,
             nivel,
             itemPai,
             hierarquiaStr,
@@ -5040,22 +5177,62 @@ async function CarregarOrcamentoListagem(file, finalProjectId, empresaId = 1) {
         );
       }
 
-      console.log(`[CarregarOrcamentoListagem] Gravados ${rawRows.length} itens na tabela Projeto_Listagem para o projeto ID ${finalProjectId} (empresa ${empresaId})`);
+      console.log(`[CarregarOrcamentoListagem] Gravados ${rawRows.length} itens na tabela Projeto_Listagem para o projeto ID ${finalProjectId} (empresa ${empresaId}, stepPts=${stepPts})`);
+    } else {
+      console.warn(`[CarregarOrcamentoListagem] Nenhum item encontrado no PDF "${file?.path}" para o projeto ID ${finalProjectId}`);
     }
+
+    return rawRows.length;
   } catch (err) {
     console.error('Erro na rotina CarregarOrcamentoListagem:', err);
     throw err;
   }
 }
 
+// Reprocessa automaticamente o último arquivo de Orçamento importado caso Projeto_Listagem esteja vazia
+async function reprocessarListagemDoUltimoArquivoOrcamento(finalProjectId, empresaId = 1) {
+  const lastOrcFile = await db.get(
+    `SELECT * FROM arquivos_importados
+     WHERE empresa_id = ? AND projeto_id = ? AND (tipo_layout = 'Orçamento' OR tipo_layout = 'Orcamento')
+     ORDER BY data_upload DESC, id DESC LIMIT 1`,
+    [empresaId, finalProjectId]
+  );
+  if (!lastOrcFile || !lastOrcFile.caminho_arquivo) {
+    return 0;
+  }
+
+  let resolvedPath = lastOrcFile.caminho_arquivo;
+  if (!fs.existsSync(resolvedPath)) {
+    const altPath = findUploadPhysicalPath(lastOrcFile.caminho_arquivo);
+    if (altPath && fs.existsSync(altPath)) {
+      resolvedPath = altPath;
+    } else {
+      return 0;
+    }
+  }
+
+  return await CarregarOrcamentoListagem({ path: resolvedPath }, finalProjectId, empresaId);
+}
+
 // Rotina que lê a tabela Projeto_Listagem e agrupa os materiais na tabela Projeto_Materiais
 // seguindo as mesmas regras da rotina CarregarMateriais
 async function AgruparMateriaisDaListagem(finalProjectId, empresaId = 1) {
   await ensureProjetoListagemTable(db);
-  const listagemRows = await db.all(
+  let listagemRows = await db.all(
     'SELECT * FROM Projeto_Listagem WHERE empresa_id = ? AND projeto_id = ? ORDER BY item ASC, id ASC',
     [empresaId, finalProjectId]
   );
+
+  // Caso Projeto_Listagem ainda esteja vazia, tenta reprocessar automaticamente o último PDF de Orçamento enviado
+  if (!listagemRows || listagemRows.length === 0) {
+    const reprocessedCount = await reprocessarListagemDoUltimoArquivoOrcamento(finalProjectId, empresaId);
+    if (reprocessedCount > 0) {
+      listagemRows = await db.all(
+        'SELECT * FROM Projeto_Listagem WHERE empresa_id = ? AND projeto_id = ? ORDER BY item ASC, id ASC',
+        [empresaId, finalProjectId]
+      );
+    }
+  }
 
   if (!listagemRows || listagemRows.length === 0) {
     return [];
@@ -5718,10 +5895,19 @@ app.get('/api/projetos/:id/listagem', authenticateToken, async (req, res) => {
     if (!owned) {
       return res.status(404).json({ error: 'Projeto não encontrado.' });
     }
-    const rows = await db.all(
+    let rows = await db.all(
       'SELECT * FROM Projeto_Listagem WHERE empresa_id = ? AND projeto_id = ? ORDER BY item ASC, id ASC',
       [empresaId, id]
     );
+    if (!rows || rows.length === 0) {
+      const reprocessed = await reprocessarListagemDoUltimoArquivoOrcamento(id, empresaId);
+      if (reprocessed > 0) {
+        rows = await db.all(
+          'SELECT * FROM Projeto_Listagem WHERE empresa_id = ? AND projeto_id = ? ORDER BY item ASC, id ASC',
+          [empresaId, id]
+        );
+      }
+    }
     res.json(rows || []);
   } catch (error) {
     console.error('GET PROJETO LISTAGEM ERROR:', error);
@@ -7875,7 +8061,13 @@ app.post('/api/projetos/:id/gerar-orcamento', authenticateToken, async (req, res
     await db.run('BEGIN TRANSACTION');
 
     if (origem === 'listagem') {
-      await AgruparMateriaisDaListagem(id, empresaId);
+      const agrupados = await AgruparMateriaisDaListagem(id, empresaId);
+      if (!agrupados || agrupados.length === 0) {
+        await db.run('ROLLBACK');
+        return res.status(400).json({
+          error: 'Não foram encontrados itens na listagem de orçamento deste projeto. Verifique se o arquivo PDF de Orçamento foi enviado corretamente.'
+        });
+      }
     } else {
       const existingMatsCount = await db.get(
         'SELECT COUNT(*) as cnt FROM Projeto_Materiais WHERE empresa_id = ? AND projeto_id = ?',
